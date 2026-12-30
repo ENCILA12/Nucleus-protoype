@@ -115,7 +115,7 @@ function getScopedState(businessId) {
   };
 }
 
-const server = http.createServer(async (req, res) => {
+const handleRequest = async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
@@ -428,9 +428,14 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     sendJson(res, 400, { error: err.message });
   }
-});
+};
 
-server.listen(PORT, () => {
-  console.log(`Nucleus Prototype running at http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  const server = http.createServer(handleRequest);
+  server.listen(PORT, () => {
+    console.log(`Nucleus Prototype running at http://localhost:${PORT}`);
+  });
+}
+
+module.exports = handleRequest;
 
