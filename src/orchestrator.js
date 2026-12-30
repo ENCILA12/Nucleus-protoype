@@ -508,11 +508,11 @@ async function handleScheduleMeeting(business, source, title, parsed) {
 async function handleProcessLatestEmail(business, source, title) {
   logAudit(business.id, 'nucleus', 'split_task', 'success', 'Split request into Operations (read) -> Sales (qualify & CRM) -> Operations (draft) -> Chief of Staff (verify)');
 
-  // Step 1: Operations reads latest email
+  // Step 1: Operations reads latest email (Live Gmail if configured, else Sandbox)
   let email;
   try {
     assertAgentToolAllowed(business.id, 'operations', 'email_read');
-    email = tools.emailReadLatest(business.id);
+    email = await tools.emailReadLatestLive(business.id);
   } catch (err) {
     const isPerm = err.message.includes('permission') || err.message.includes('paused');
     const failedTask = createTask({
@@ -556,19 +556,19 @@ async function handleProcessLatestEmail(business, source, title) {
     proof: { type: 'email_read', emailId: email.id }
   });
 
-  // Step 3: Sales creates CRM contact & Chief of Staff verifies
+  // Step 3: Sales creates CRM contact (Live GHL if configured, else Sandbox) & Chief of Staff verifies
   let tCrm;
   let savedContact = null;
   try {
     assertAgentToolAllowed(business.id, 'sales', 'ghl_contact');
-    const contactRes = tools.ghlCreateContact(business.id, {
+    const contactRes = await tools.ghlCreateContactLive(business.id, {
       name: qual.leadName || email.from_name,
       email: qual.leadEmail || email.from_email,
       source: 'Inbound Email',
       notes: email.subject
     });
     savedContact = contactRes.contact;
-    const contactCheck = tools.verifyContactExists(business.id, savedContact.email);
+    const contactCheck = await tools.verifyContactExistsLive(business.id, savedContact.email);
     tCrm = createTask({
       businessId: business.id,
       source,
@@ -745,13 +745,13 @@ async function submitRequest({ businessId, source, text, details = '' }) {
       addChat(business.id, 'chief_of_staff', q);
       return { ok: true, taskId: t.id, status: 'needs_details', message: q };
     }
-    const res = tools.ghlCreateContact(business.id, {
+    const res = await tools.ghlCreateContactLive(business.id, {
       name: cName,
       email: cEmail,
       stage: parsed.stage || 'New Lead',
       source: 'Owner Request'
     });
-    const check = tools.verifyContactExists(business.id, res.contact.email);
+    const check = await tools.verifyContactExistsLive(business.id, res.contact.email);
     const t = createTask({
       businessId: business.id,
       source,
@@ -860,7 +860,7 @@ Formatting rules:
   return { ok: false, outOfScope: true, message: outMsg };
 }
 
-function decideApproval(businessId, approvalId, decision, edits = null) {
+async function decideApproval(businessId, approvalId, decision, edits = null) {
   tools.assertBusiness(businessId);
   const approval = db
     .prepare('SELECT * FROM approvals WHERE id = ? AND business_id = ?')
@@ -896,7 +896,7 @@ function decideApproval(businessId, approvalId, decision, edits = null) {
           "UPDATE emails SET subject = COALESCE(?, subject), body = COALESCE(?, body) WHERE id = ? AND business_id = ? AND folder = 'draft'"
         ).run(edits.subject || null, edits.body || null, payload.draftId, businessId);
       }
-      const sent = tools.emailSendApproved(businessId, payload.draftId);
+      const sent = await tools.emailSendApprovedLive(businessId, payload.draftId);
       tools.ghlMoveContactStage(businessId, { email: payload.toEmail, stage: 'Contacted' });
       check = tools.verifyEmailSentExists(businessId, sent.id);
     } else if (approval.action_type === 'send_invite') {

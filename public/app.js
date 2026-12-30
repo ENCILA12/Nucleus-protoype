@@ -389,18 +389,40 @@ function renderAll() {
 
   renderAuditLogs();
 
-  // Connected Apps & Settings
+  // Connected Apps & Settings (Sandbox or Live GHL / Live Gmail)
   document.getElementById('integrationsList').innerHTML = (s.integrations || [])
-    .map(
-      (intg) => `
-      <div class="item-box">
-        <div class="row-between">
-          <strong>${esc(intg.label)}</strong>
-          <span class="badge badge-ok">${esc(intg.mode.toUpperCase())} · Connected</span>
-        </div>
-        <div class="hint" style="margin-top:4px">Config: <code>${esc(JSON.stringify(intg.config))}</code></div>
-      </div>`
-    )
+    .map((intg) => {
+      const cfg = intg.config || {};
+      const isLive = intg.mode === 'live';
+      let fieldsHtml = '';
+      if (intg.provider === 'ghl') {
+        fieldsHtml = `
+          <input type="text" class="approval-edit-input" id="int-ghl-loc-${intg.id}" placeholder="GHL Location ID" value="${esc(cfg.locationId || '')}" />
+          <input type="password" class="approval-edit-input" id="int-ghl-key-${intg.id}" placeholder="GHL Private Integration Token (pit-...)" value="${esc(cfg.apiKey || '')}" style="width:100%;padding:6px 9px;border:1px solid var(--border);border-radius:7px;font-size:12.5px" />`;
+      } else if (intg.provider === 'email') {
+        fieldsHtml = `
+          <input type="text" class="approval-edit-input" id="int-email-addr-${intg.id}" placeholder="Gmail Address (e.g. test@gmail.com)" value="${esc(cfg.address || '')}" />
+          <input type="password" class="approval-edit-input" id="int-email-pass-${intg.id}" placeholder="Gmail 16-char App Password" value="${esc(cfg.appPassword || '')}" style="width:100%;padding:6px 9px;border:1px solid var(--border);border-radius:7px;font-size:12.5px" />`;
+      } else {
+        fieldsHtml = `<div class="hint">Timezone: <code>${esc(cfg.timezone || 'Asia/Manila')}</code></div>`;
+      }
+
+      return `
+        <div class="item-box stack-sm">
+          <div class="row-between">
+            <strong>${esc(intg.label)}</strong>
+            <select class="approval-edit-input" id="int-mode-${intg.id}" style="max-width:120px">
+              <option value="sandbox" ${!isLive ? 'selected' : ''}>Sandbox</option>
+              <option value="live" ${isLive ? 'selected' : ''}>Live API</option>
+            </select>
+          </div>
+          ${fieldsHtml}
+          <div class="row-between">
+            <span class="hint" id="int-status-${intg.id}">${isLive ? 'Live API Mode' : 'Sandbox Mode'}</span>
+            <button type="button" class="btn btn-primary btn-sm" onclick="saveAndTestIntegration(${intg.id}, '${esc(intg.provider)}')">Save &amp; Test</button>
+          </div>
+        </div>`;
+    })
     .join('');
 
   document.getElementById('businessSettingsInfo').innerHTML = `
@@ -768,6 +790,51 @@ document.getElementById('customEmailForm').onsubmit = async (e) => {
     document.getElementById('customEmailForm').reset();
     currentState = data.state;
     renderAll();
+  }
+};
+
+window.saveAndTestIntegration = async (intId, provider) => {
+  const mode = document.getElementById(`int-mode-${intId}`).value;
+  let config = {};
+  if (provider === 'ghl') {
+    config = {
+      locationId: document.getElementById(`int-ghl-loc-${intId}`).value.trim(),
+      apiKey: document.getElementById(`int-ghl-key-${intId}`).value.trim()
+    };
+  } else if (provider === 'email') {
+    config = {
+      address: document.getElementById(`int-email-addr-${intId}`).value.trim(),
+      appPassword: document.getElementById(`int-email-pass-${intId}`).value.trim()
+    };
+  } else {
+    config = { timezone: 'Asia/Manila' };
+  }
+
+  const statusEl = document.getElementById(`int-status-${intId}`);
+  statusEl.textContent = 'Saving & testing...';
+
+  const saveRes = await fetch(`/api/integrations/${intId}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ businessId: activeBusinessId, mode, config })
+  });
+  const saveData = await saveRes.json();
+
+  const testRes = await fetch(`/api/integrations/${intId}/test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ businessId: activeBusinessId })
+  });
+  const testData = await testRes.json();
+
+  if (saveData.state) {
+    currentState = saveData.state;
+    renderAll();
+  }
+  const updatedStatus = document.getElementById(`int-status-${intId}`);
+  if (updatedStatus) {
+    updatedStatus.textContent = testRes.ok ? `✓ ${testData.message}` : `✕ ${testData.error || 'Connection failed'}`;
+    updatedStatus.style.color = testRes.ok ? '#047857' : '#b91c1c';
   }
 };
 

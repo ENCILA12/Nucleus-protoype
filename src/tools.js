@@ -1,4 +1,37 @@
 const { db, logAudit, nowIso } = require('./db');
+const nodemailer = require('nodemailer');
+const { ImapFlow } = require('imapflow');
+
+function getIntegration(businessId, provider) {
+  const row = db
+    .prepare('SELECT * FROM integrations WHERE business_id = ? AND provider = ?')
+    .get(businessId, provider);
+  if (!row) return { mode: 'sandbox', config: {} };
+  let config = {};
+  try {
+    config = JSON.parse(row.config_json || '{}');
+  } catch {}
+  return { ...row, mode: row.mode || 'sandbox', config };
+}
+
+async function ghlRequest(apiKey, endpoint, options = {}) {
+  const res = await fetch(`https://services.leadconnectorhq.com${endpoint}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Version: '2021-07-28',
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    }
+  });
+  const text = await res.text();
+  let data = {};
+  try { data = JSON.parse(text); } catch { data = { raw: text }; }
+  if (!res.ok) {
+    throw new Error(data.message || data.error || `GHL API error (${res.status})`);
+  }
+  return data;
+}
 
 /**
  * All tool operations are strictly isolated by businessId.
@@ -365,6 +398,158 @@ async function liveWebSearch(query) {
   return verified;
 }
 
+// ---------- LIVE GOHIGHLEVEL (API v2) & LIVE GMAIL (IMAP/SMTP) ----------
+
+async function ghlGetPipelinesLive(businessId) {
+  const intg = getIntegration(businessId, 'ghl');
+  if (intg.mode !== 'live' || !intg.config.apiKey || !intg.config.locationId) {
+    return ghlGetPipelines(businessId);
+  }
+  const data = await ghlRequest(
+    intg.config.apiKey,
+    `/opportunities/pipelines?locationId=${encodeURIComponent(intg.config.locationId)}`
+  );
+  return (data.pipelines || []).map((p) => ({
+    id: p.id,
+    business_id: businessId,
+    name: p.name,
+    stages: (p.stages || []).map((s) => s.name),
+    live: true
+  }));
+}
+
+async function ghlCreateContactLive(businessId, contactPayload) {
+  const intg = getIntegration(businessId, 'ghl');
+  if (intg.mode !== 'live' || !intg.config.apiKey || !intg.config.locationId) {
+    return ghlCreateContact(businessId, contactPayload);
+  }
+  const parts = String(contactPayload.name || '').trim().split(/\s+/);
+  const firstName = parts[0] || contactPayload.name;
+  const lastName = parts.slice(1).join(' ') || '';
+  const data = await ghlRequest(intg.config.apiKey, '/contacts/', {
+    method: 'POST',
+    body: JSON.stringify({
+      locationId: intg.config.locationId,
+      firstName,
+      lastName,
+      name: contactPayload.name,
+      email: contactPayload.email,
+      source: contactPayload.source || 'Nucleus AI'
+    })
+  });
+  logAudit(businessId, 'sales', 'ghl_live_create_contact', 'success', `Created live GHL contact ${contactPayload.name} (${contactPayload.email})`);
+  // Mirror to local table so Kanban stays in sync
+  const local = ghlCreateContact(businessId, contactPayload);
+  return { ...local, liveId: data?.contact?.id || null, live: true };
+}
+
+async function verifyContactExistsLive(businessId, email) {
+  const intg = getIntegration(businessId, 'ghl');
+  if (intg.mode !== 'live' || !intg.config.apiKey || !intg.config.locationId) {
+    return verifyContactExists(businessId, email);
+  }
+  const data = await ghlRequest(
+    intg.config.apiKey,
+    `/contacts/?locationId=${encodeURIComponent(intg.config.locationId)}&query=${encodeURIComponent(email)}`
+  );
+  const found = (data.contacts || []).find((c) => (c.email || '').toLowerCase() === email.toLowerCase());
+  if (!found) return { verified: false, reason: `Contact ${email} not found in live GHL` };
+  return {
+    verified: true,
+    proof: { type: 'ghl_live_contact', id: found.id, email: found.email, locationId: intg.config.locationId },
+    message: `Verified in live GHL. Contact ${found.contactName || email} (${found.email}) exists.`
+  };
+}
+
+async function emailReadLatestLive(businessId) {
+  const intg = getIntegration(businessId, 'email');
+  if (intg.mode !== 'live' || !intg.config.address || !intg.config.appPassword) {
+    return emailReadLatest(businessId);
+  }
+  const client = new ImapFlow({
+    host: 'imap.gmail.com',
+    port: 993,
+    secure: true,
+    auth: { user: intg.config.address, pass: intg.config.appPassword },
+    logger: false
+  });
+  await client.connect();
+  const lock = await client.getMailboxLock('INBOX');
+  try {
+    const msg = await client.fetchOne('*', { envelope: true, source: true });
+    if (!msg) throw new Error('Live Gmail inbox is empty.');
+    const fromObj = msg.envelope?.from?.[0] || {};
+    const fromEmail = fromObj.address || 'unknown@sender.test';
+    const fromName = fromObj.name || fromEmail;
+    const subject = msg.envelope?.subject || '(No Subject)';
+    const rawSource = msg.source ? msg.source.toString('utf8') : '';
+    const bodyPart = rawSource.split(/\r?\n\r?\n/).slice(1).join('\n\n').replace(/<[^>]+>/g, ' ').trim().slice(0, 1500);
+
+    const now = nowIso();
+    const info = db
+      .prepare(
+        'INSERT INTO emails (business_id, folder, from_name, from_email, to_email, subject, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      )
+      .run(businessId, 'inbox', fromName, fromEmail, intg.config.address, subject, bodyPart || subject, now);
+    logAudit(businessId, 'operations', 'gmail_live_read', 'success', `Read live Gmail from ${fromEmail}`);
+    return db.prepare('SELECT * FROM emails WHERE id = ?').get(Number(info.lastInsertRowid));
+  } finally {
+    lock.release();
+    await client.logout();
+  }
+}
+
+async function emailSendApprovedLive(businessId, draftId) {
+  const intg = getIntegration(businessId, 'email');
+  const draft = db
+    .prepare("SELECT * FROM emails WHERE id = ? AND business_id = ? AND folder = 'draft'")
+    .get(draftId, businessId);
+  if (!draft) throw new Error(`Draft #${draftId} not found or already sent.`);
+
+  if (intg.mode === 'live' && intg.config.address && intg.config.appPassword) {
+    const transporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user: intg.config.address, pass: intg.config.appPassword }
+    });
+    await transporter.sendMail({
+      from: intg.config.address,
+      to: draft.to_email,
+      subject: draft.subject,
+      text: draft.body
+    });
+    logAudit(businessId, 'operations', 'gmail_live_send', 'success', `Sent live Gmail to ${draft.to_email}`);
+  }
+  return emailSendApproved(businessId, draftId);
+}
+
+async function testIntegrationConnection(businessId, intId) {
+  const row = db.prepare('SELECT * FROM integrations WHERE id = ? AND business_id = ?').get(intId, businessId);
+  if (!row) throw new Error('Integration not found.');
+  const config = JSON.parse(row.config_json || '{}');
+  if (row.mode !== 'live') {
+    return { ok: true, message: `${row.label} is active in Sandbox mode.` };
+  }
+  if (row.provider === 'ghl') {
+    if (!config.apiKey || !config.locationId) throw new Error('GHL API Key (Private Integration Token) and Location ID are required.');
+    const data = await ghlRequest(config.apiKey, `/opportunities/pipelines?locationId=${encodeURIComponent(config.locationId)}`);
+    return { ok: true, message: `Connected to live GHL! Found ${(data.pipelines || []).length} pipeline(s).` };
+  }
+  if (row.provider === 'email') {
+    if (!config.address || !config.appPassword) throw new Error('Gmail address and 16-character App Password are required.');
+    const transporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user: config.address, pass: config.appPassword }
+    });
+    await transporter.verify();
+    return { ok: true, message: `Connected to live Gmail SMTP (${config.address})!` };
+  }
+  return { ok: true, message: `${row.label} configuration saved.` };
+}
+
 module.exports = {
   assertBusiness,
   ghlCreatePipeline,
@@ -382,6 +567,13 @@ module.exports = {
   verifyEmailDraftExists,
   verifyEmailSentExists,
   verifyMeetingExists,
-  liveWebSearch
+  liveWebSearch,
+  getIntegration,
+  ghlCreateContactLive,
+  verifyContactExistsLive,
+  ghlGetPipelinesLive,
+  emailReadLatestLive,
+  emailSendApprovedLive,
+  testIntegrationConnection
 };
 

@@ -163,7 +163,7 @@ const handleRequest = async (req, res) => {
       const approvalId = Number(approveMatch[1]);
       const body = await readBody(req);
       const businessId = body.businessId || 'company_a';
-      const result = orchestrator.decideApproval(businessId, approvalId, body.decision, body.edits || null);
+      const result = await orchestrator.decideApproval(businessId, approvalId, body.decision, body.edits || null);
       return sendJson(res, 200, { result, state: getScopedState(businessId) });
     }
 
@@ -323,6 +323,15 @@ const handleRequest = async (req, res) => {
       db.prepare('DELETE FROM agents WHERE id = ? AND business_id = ?').run(agentId, businessId);
       logAudit(businessId, 'owner', 'delete_agent', 'success', `Deleted custom agent "${existing.name}"`);
       return sendJson(res, 200, { ok: true, state: getScopedState(businessId) });
+    }
+
+    const intTestMatch = pathname.match(/^\/api\/integrations\/(\d+)\/test$/);
+    if (req.method === 'POST' && intTestMatch) {
+      const intId = Number(intTestMatch[1]);
+      const body = await readBody(req);
+      const businessId = body.businessId || 'company_a';
+      const testRes = await tools.testIntegrationConnection(businessId, intId);
+      return sendJson(res, 200, testRes);
     }
 
     const intMatch = pathname.match(/^\/api\/integrations\/(\d+)$/);
