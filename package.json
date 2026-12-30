@@ -1,0 +1,10 @@
+{
+  "name": "nucleus-prototype",
+  "version": "1.0.0",
+  "description": "Nucleus Multi-Business AI Agent Command Center Prototype (Zero-dependency Node 24 + SQLite + Groq/n8n)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --watch server.js",
+    "dev": "node --watch server.js"
+  }
+}

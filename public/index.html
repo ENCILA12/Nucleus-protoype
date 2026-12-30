@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nucleus — Command Center</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-mark">N</span>
+          <span class="brand-title">Nucleus</span>
+        </div>
+        <div class="divider-v"></div>
+        <div class="company-switcher" id="companySwitcher"></div>
+      </div>
+
+      <div class="topbar-right">
+        <span class="status-dot-pill" id="engineBadge">Nucleus Engine · Groq</span>
+        <div class="dropdown">
+          <button class="btn btn-ghost btn-sm" id="demoMenuBtn">Demo Presets ▾</button>
+          <div class="dropdown-menu" id="demoMenu">
+            <button class="dropdown-item" id="demoFlow1">Flow 1 · Create January Pipeline</button>
+            <button class="dropdown-item" id="demoFlow2">Flow 2 · Schedule Call with Maria</button>
+            <button class="dropdown-item" id="demoFlow3Lead">Flow 3 · Check Lead Email (Maria)</button>
+            <button class="dropdown-item" id="demoFlow3News">Flow 3 · Test Newsletter (Non-Lead)</button>
+            <div class="dropdown-sep"></div>
+            <button class="dropdown-item text-danger" id="resetDemoBtn">Reset Demo Data</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="shell">
+      <!-- Clean Sidebar -->
+      <aside class="sidebar">
+        <nav class="nav">
+          <button class="nav-link active" data-view="command">
+            <span>Command center</span>
+          </button>
+          <button class="nav-link" data-view="companymap">
+            <span>Company map</span>
+          </button>
+          <button class="nav-link" data-view="workforce">
+            <span>AI Workforce</span>
+            <span class="pill-count" id="workforceCount">2</span>
+          </button>
+          <button class="nav-link" data-view="ghl">
+            <span>GHL CRM</span>
+            <span class="pill-count" id="ghlCount">0</span>
+          </button>
+          <button class="nav-link" data-view="email">
+            <span>Inbox &amp; Cal</span>
+            <span class="pill-count" id="emailCount">0</span>
+          </button>
+          <button class="nav-link" data-view="audit">
+            <span>Audit trail</span>
+          </button>
+          <button class="nav-link" data-view="settings">
+            <span>Connected apps</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="sidebar-biz-label">Active Workspace</div>
+          <div class="sidebar-biz-name activeBizName">Company A</div>
+          <div class="sidebar-biz-sub" id="sidebarBizIndustry">Fitness &amp; Coaching</div>
+        </div>
+      </aside>
+
+      <!-- Main Workspace -->
+      <main class="main">
+        <!-- VIEW: COMMAND CENTER -->
+        <section id="view-command" class="view active">
+          <!-- KPI / Report Strip -->
+          <div class="kpi-strip">
+            <div class="kpi-card kpi-primary">
+              <div class="kpi-label">Chief of Staff Score</div>
+              <div class="kpi-value-row">
+                <span class="kpi-value" id="scoreBig">Unknown</span>
+                <span class="kpi-sub">verified today</span>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Verified</div>
+              <div class="kpi-value" id="kpiVerified">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Waiting Approval</div>
+              <div class="kpi-value text-warn" id="kpiApproval">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Needs Details / Blocked</div>
+              <div class="kpi-value" id="kpiBlocked">0</div>
+            </div>
+          </div>
+
+          <!-- Live Agent Execution Trace + Daily Check-ins -->
+          <div class="row-between mt-16" style="gap:12px; flex-wrap:wrap">
+            <div class="trace-bar" id="agentTraceBar" style="flex:1">
+              <span class="trace-step"><span class="trace-dot"></span> Nucleus Ready</span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step">Sales &amp; Operations</span>
+              <span class="trace-arrow">→</span>
+              <span class="trace-step">Chief of Staff Proof Check</span>
+            </div>
+            <div class="row-gap">
+              <button class="btn btn-ghost btn-sm" id="startOfDayBtn">☀ Start of Day</button>
+              <button class="btn btn-primary btn-sm" id="eodReportBtn">🌙 EOD Report</button>
+            </div>
+          </div>
+
+          <!-- Two Clean Action Cards -->
+          <div class="grid-command mt-20">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3>Voyage task</h3>
+                  <p class="card-sub">Simulated priority input for <span class="activeBizName">Company A</span></p>
+                </div>
+                <span class="chip">Pretend</span>
+              </div>
+              <form id="voyageForm" class="form-stack">
+                <input type="text" id="voyageTaskInput" placeholder="e.g. Set up a sales pipeline for the January campaign" required />
+                <input type="text" id="voyageDetailsInput" placeholder="Stages: New Lead, Contacted, Booked, Won, Lost" />
+                <div class="form-foot">
+                  <span class="hint">Priority 1 · Due Today</span>
+                  <button type="submit" class="btn btn-primary">Submit Task</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3>Ask Chief of Staff</h3>
+                  <p class="card-sub">Direct owner requests &amp; missing-detail replies</p>
+                </div>
+              </div>
+              <div class="chat-feed" id="chatBox"></div>
+              <form id="chatForm" class="chat-bar">
+                <input type="text" id="chatInput" placeholder="Type a request or answer a question..." required />
+                <button type="submit" class="btn btn-primary">Send</button>
+              </form>
+            </div>
+          </div>
+
+          <!-- Waiting for Approval (only prominent when items exist) -->
+          <div class="card mt-20" id="approvalsCard">
+            <div class="card-head">
+              <div>
+                <h3>Waiting for approval</h3>
+                <p class="card-sub">Sensitive actions never execute without your sign-off</p>
+              </div>
+              <span class="badge badge-warn" id="approvalBadge">0 pending</span>
+            </div>
+            <div id="approvalsList" class="stack-sm"></div>
+          </div>
+
+          <!-- Today's Tasks -->
+          <div class="card mt-20">
+            <div class="card-head">
+              <div>
+                <h3>Today's tasks</h3>
+                <p class="card-sub">Tracked from assignment through Chief of Staff verification</p>
+              </div>
+              <span class="hint" id="tasksCountLabel">0 tasks</span>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Task</th>
+                    <th>Agent</th>
+                    <th>Status</th>
+                    <th>Proof / Result</th>
+                  </tr>
+                </thead>
+                <tbody id="tasksTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: COMPANY MAP -->
+        <section id="view-companymap" class="view">
+          <div class="page-head row-between">
+            <div>
+              <h2>Company map</h2>
+              <p class="card-sub">All businesses running on Nucleus with separate data &amp; keys</p>
+            </div>
+          </div>
+          <div class="grid-2 mt-16" id="companyMapGrid"></div>
+          <div class="card mt-20">
+            <div class="card-head">
+              <div>
+                <h3>Add a business workspace</h3>
+                <p class="card-sub">Each new business gets its own isolated CRM, Inbox, and AI rules</p>
+              </div>
+            </div>
+            <form id="addBusinessForm" class="grid-3-form">
+              <input type="text" id="newBizName" placeholder="Business name (e.g. Company C)" required />
+              <input type="text" id="newBizIndustry" placeholder="Industry (e.g. Real Estate)" required />
+              <button type="submit" class="btn btn-primary">+ Add Business</button>
+            </form>
+          </div>
+        </section>
+
+        <!-- VIEW: AI WORKFORCE -->
+        <section id="view-workforce" class="view">
+          <div class="page-head row-between">
+            <div>
+              <h2>AI Workforce &amp; Agent Training</h2>
+              <p class="card-sub">Train agents or add new specialist roles for <span class="activeBizName">Company A</span></p>
+            </div>
+          </div>
+          <div class="grid-2 mt-16" id="workforceGrid"></div>
+
+          <div class="card mt-20">
+            <div class="card-head">
+              <div>
+                <h3>+ Add &amp; Train New Agent</h3>
+                <p class="card-sub">Create a specialist agent for <span class="activeBizName">Company A</span> and teach it what to do</p>
+              </div>
+            </div>
+            <form id="addAgentForm" class="form-stack">
+              <div class="grid-2">
+                <input type="text" id="newAgentName" placeholder="Agent name (e.g. Marketing, Support)" required />
+                <input type="text" id="newAgentRole" placeholder="Role (e.g. Campaign & Content Specialist)" required />
+              </div>
+              <textarea id="newAgentInstructions" class="approval-edit-textarea" rows="3" placeholder="Teach this agent its task & rules (e.g. Plan 3-post weekly campaigns for Company A offers...)" required></textarea>
+              <div class="row-gap" style="flex-wrap:wrap">
+                <span class="hint"><strong>Allowed tools:</strong></span>
+                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="ghl_pipeline" /> GHL Pipeline</label>
+                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="ghl_contact" /> GHL Contact</label>
+                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="email_read" /> Read Email</label>
+                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="email_draft" /> Draft Email</label>
+                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="calendar_meeting" /> Calendar</label>
+              </div>
+              <div class="form-foot">
+                <span class="hint">Leave unchecked for advisory-only (text/planning)</span>
+                <button type="submit" class="btn btn-primary">+ Add Agent</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- VIEW: GHL CRM (Visual Kanban) -->
+        <section id="view-ghl" class="view">
+          <div class="page-head row-between">
+            <div>
+              <h2>Dummy GHL CRM — <span class="activeBizName">Company A</span></h2>
+              <p class="card-sub">Isolated pipelines and contacts per business workspace</p>
+            </div>
+          </div>
+
+          <div id="ghlKanbanArea" class="mt-16"></div>
+
+          <div class="card mt-20">
+            <div class="card-head">
+              <h3>All Contacts</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Email</th>
+                    <th>Stage</th>
+                    <th>Source</th>
+                    <th>Notes</th>
+                  </tr>
+                </thead>
+                <tbody id="ghlContactsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: INBOX & CALENDAR -->
+        <section id="view-email" class="view">
+          <div class="page-head row-between">
+            <div>
+              <h2>Dummy Inbox &amp; Calendar — <span class="activeBizName">Company A</span></h2>
+              <p class="card-sub">Test emails, drafts waiting approval, sent replies, and booked calls</p>
+            </div>
+            <div class="row-gap">
+              <button class="btn btn-ghost btn-sm" id="simLeadEmailBtn">+ Lead Email</button>
+              <button class="btn btn-ghost btn-sm" id="simNewsEmailBtn">+ Newsletter</button>
+            </div>
+          </div>
+
+          <div class="grid-2 mt-16">
+            <div class="card">
+              <div class="card-head"><h3>Emails (Inbox / Drafts / Sent)</h3></div>
+              <form id="customEmailForm" class="form-stack" style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--border-soft);">
+                <div class="grid-2">
+                  <input type="text" id="custEmailName" placeholder="From Name (e.g. Alex Cruz)" required />
+                  <input type="text" id="custEmailAddr" placeholder="From Email (e.g. alex@test.com)" required />
+                </div>
+                <input type="text" id="custEmailSubj" placeholder="Subject (e.g. Coaching Rates Inquiry)" required />
+                <textarea id="custEmailBody" class="approval-edit-textarea" rows="2" placeholder="Email body..." required></textarea>
+                <div class="form-foot">
+                  <span class="hint">Injects into <span class="activeBizName">Company A</span> inbox</span>
+                  <button type="submit" class="btn btn-primary btn-sm">+ Send to Inbox</button>
+                </div>
+              </form>
+              <div id="emailsList" class="stack-sm"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Calendar Meetings</h3></div>
+              <div id="meetingsList" class="stack-sm"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: AUDIT TRAIL -->
+        <section id="view-audit" class="view">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Audit trail</h3>
+                <p class="card-sub">Every action, verification, and approval for <span class="activeBizName">Company A</span></p>
+              </div>
+              <input type="text" id="auditSearch" class="search-input" placeholder="Search logs..." />
+            </div>
+            <div class="table-wrap">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Actor</th>
+                    <th>Action</th>
+                    <th>Status</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody id="auditTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: CONNECTED APPS & SETTINGS -->
+        <section id="view-settings" class="view">
+          <div class="page-head">
+            <h2>Connected apps — <span class="activeBizName">Company A</span></h2>
+            <p class="card-sub">Built-in direct connectors for this business (no external automation tool needed)</p>
+          </div>
+          <div class="grid-2 mt-16">
+            <div class="card">
+              <div class="card-head"><h3>App Connectors</h3></div>
+              <div id="integrationsList" class="stack-sm"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><h3>Workspace Rules</h3></div>
+              <div id="businessSettingsInfo" class="stack-sm"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Expandable Reader Modal -->
+  <div class="modal-backdrop" id="readerModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <strong id="readerModalTitle">Agent Output</strong>
+        <button class="btn-icon" id="closeReaderBtn">✕</button>
+      </div>
+      <div class="modal-body chat-body" id="readerModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Floating Chief of Staff Drawer (for live demoing across any tab) -->
+  <button class="fab-chat" id="fabChatBtn" title="Ask Chief of Staff">Chief of Staff</button>
+  <div class="drawer-chat" id="drawerChat">
+    <div class="drawer-head">
+      <div>
+        <strong>Chief of Staff</strong>
+        <span class="hint activeBizName" style="margin-left:6px">Company A</span>
+      </div>
+      <button class="btn-icon" id="closeDrawerBtn">✕</button>
+    </div>
+    <div class="chat-feed drawer-feed" id="drawerChatBox"></div>
+    <form id="drawerChatForm" class="chat-bar">
+      <input type="text" id="drawerChatInput" placeholder="Give an instruction..." required />
+      <button type="submit" class="btn btn-primary btn-sm">Send</button>
+    </form>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

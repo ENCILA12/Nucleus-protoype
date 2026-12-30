@@ -1,0 +1,387 @@
+const { db, logAudit, nowIso } = require('./db');
+
+/**
+ * All tool operations are strictly isolated by businessId.
+ * Company A can never read or mutate Company B's data.
+ */
+function assertBusiness(businessId) {
+  const biz = db.prepare('SELECT * FROM businesses WHERE id = ?').get(businessId);
+  if (!biz) {
+    throw new Error(`Unknown business workspace: ${businessId}`);
+  }
+  return biz;
+}
+
+// ---------- DUMMY GHL (GoHighLevel) TOOLS ----------
+
+function ghlCreatePipeline(businessId, name, stages) {
+  assertBusiness(businessId);
+  if (!name || !Array.isArray(stages) || stages.length === 0) {
+    throw new Error('Pipeline name and at least one stage are required.');
+  }
+  const existing = db
+    .prepare('SELECT * FROM ghl_pipelines WHERE business_id = ? AND LOWER(name) = LOWER(?)')
+    .get(businessId, name);
+  if (existing) {
+    return {
+      created: false,
+      alreadyExisted: true,
+      pipeline: { ...existing, stages: JSON.parse(existing.stages_json) }
+    };
+  }
+  const now = nowIso();
+  const info = db
+    .prepare('INSERT INTO ghl_pipelines (business_id, name, stages_json, created_at) VALUES (?, ?, ?, ?)')
+    .run(businessId, name, JSON.stringify(stages), now);
+
+  logAudit(businessId, 'sales', 'ghl_create_pipeline', 'success', `Created pipeline "${name}" with ${stages.length} stages`);
+  return {
+    created: true,
+    pipeline: {
+      id: Number(info.lastInsertRowid),
+      business_id: businessId,
+      name,
+      stages,
+      created_at: now
+    }
+  };
+}
+
+function ghlGetPipelines(businessId) {
+  assertBusiness(businessId);
+  const rows = db.prepare('SELECT * FROM ghl_pipelines WHERE business_id = ? ORDER BY id DESC').all(businessId);
+  return rows.map((r) => ({ ...r, stages: JSON.parse(r.stages_json) }));
+}
+
+function ghlUpdatePipelineStages(businessId, pipelineId, stages, renameMap = {}) {
+  assertBusiness(businessId);
+  const existing = db.prepare('SELECT * FROM ghl_pipelines WHERE id = ? AND business_id = ?').get(pipelineId, businessId);
+  if (!existing) throw new Error('Pipeline not found.');
+  const cleanStages = (stages || []).map((s) => String(s).trim()).filter(Boolean);
+  if (cleanStages.length === 0) throw new Error('Pipeline must have at least one stage.');
+
+  db.prepare('UPDATE ghl_pipelines SET stages_json = ? WHERE id = ? AND business_id = ?').run(
+    JSON.stringify(cleanStages),
+    pipelineId,
+    businessId
+  );
+
+  for (const [oldName, newName] of Object.entries(renameMap || {})) {
+    if (oldName && newName && oldName !== newName) {
+      db.prepare('UPDATE ghl_contacts SET stage = ? WHERE business_id = ? AND (pipeline_id = ? OR pipeline_id IS NULL) AND LOWER(stage) = LOWER(?)').run(
+        newName,
+        businessId,
+        pipelineId,
+        oldName
+      );
+    }
+  }
+
+  logAudit(businessId, 'owner', 'ghl_update_stages', 'success', `Updated stages for "${existing.name}": ${cleanStages.join(' -> ')}`);
+  return { ok: true, stages: cleanStages };
+}
+
+function ghlCreateContact(businessId, { name, email, source = 'Email Lead', notes = '', pipelineName = null, stage = 'New Lead' }) {
+  assertBusiness(businessId);
+  if (!name || !email) {
+    throw new Error('Contact name and email are required.');
+  }
+  const existing = db
+    .prepare('SELECT * FROM ghl_contacts WHERE business_id = ? AND LOWER(email) = LOWER(?)')
+    .get(businessId, email);
+  if (existing) {
+    return { created: false, alreadyExisted: true, contact: existing };
+  }
+
+  let pipelineId = null;
+  if (pipelineName) {
+    const p = db
+      .prepare('SELECT id FROM ghl_pipelines WHERE business_id = ? AND LOWER(name) = LOWER(?)')
+      .get(businessId, pipelineName);
+    if (p) pipelineId = p.id;
+  } else {
+    const latestP = db
+      .prepare('SELECT id FROM ghl_pipelines WHERE business_id = ? ORDER BY id DESC LIMIT 1')
+      .get(businessId);
+    if (latestP) pipelineId = latestP.id;
+  }
+
+  const now = nowIso();
+  const info = db
+    .prepare(
+      'INSERT INTO ghl_contacts (business_id, pipeline_id, stage, name, email, source, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(businessId, pipelineId, stage, name, email, source, notes, now);
+
+  logAudit(businessId, 'sales', 'ghl_create_contact', 'success', `Created CRM contact ${name} (${email})`);
+  const contact = db.prepare('SELECT * FROM ghl_contacts WHERE id = ?').get(Number(info.lastInsertRowid));
+  return { created: true, contact };
+}
+
+function ghlGetContacts(businessId) {
+  assertBusiness(businessId);
+  return db.prepare('SELECT * FROM ghl_contacts WHERE business_id = ? ORDER BY id DESC').all(businessId);
+}
+
+function ghlMoveContactStage(businessId, { contactId = null, email = null, stage }) {
+  assertBusiness(businessId);
+  if (!stage) throw new Error('Target stage is required.');
+  const contact = contactId
+    ? db.prepare('SELECT * FROM ghl_contacts WHERE id = ? AND business_id = ?').get(contactId, businessId)
+    : db.prepare('SELECT * FROM ghl_contacts WHERE LOWER(email) = LOWER(?) AND business_id = ?').get(email, businessId);
+  if (!contact) return { moved: false, reason: 'Contact not found in GHL' };
+
+  db.prepare('UPDATE ghl_contacts SET stage = ? WHERE id = ? AND business_id = ?').run(stage, contact.id, businessId);
+  logAudit(businessId, 'sales', 'ghl_move_stage', 'success', `Moved ${contact.name} to "${stage}"`);
+  return {
+    moved: true,
+    contact: db.prepare('SELECT * FROM ghl_contacts WHERE id = ?').get(contact.id)
+  };
+}
+
+// ---------- DUMMY EMAIL & CALENDAR TOOLS ----------
+
+function emailReadLatest(businessId) {
+  assertBusiness(businessId);
+  const email = db
+    .prepare("SELECT * FROM emails WHERE business_id = ? AND folder = 'inbox' ORDER BY id DESC LIMIT 1")
+    .get(businessId);
+  if (!email) {
+    throw new Error('No emails found in inbox.');
+  }
+  logAudit(businessId, 'operations', 'email_read_latest', 'success', `Read email #${email.id} from ${email.from_email}`);
+  return email;
+}
+
+function emailCreateDraft(businessId, { toEmail, subject, body }) {
+  assertBusiness(businessId);
+  if (!toEmail || !subject || !body) {
+    throw new Error('toEmail, subject, and body are required for email draft.');
+  }
+  const now = nowIso();
+  const bizEmail = businessId === 'company_a' ? 'hello@companya.test' : 'ops@companyb.test';
+  const info = db
+    .prepare(
+      'INSERT INTO emails (business_id, folder, from_name, from_email, to_email, subject, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(businessId, 'draft', `${businessId === 'company_a' ? 'Company A' : 'Company B'} Team`, bizEmail, toEmail, subject, body, now);
+
+  logAudit(businessId, 'operations', 'email_create_draft', 'success', `Drafted reply to ${toEmail} (Subject: ${subject})`);
+  return db.prepare('SELECT * FROM emails WHERE id = ?').get(Number(info.lastInsertRowid));
+}
+
+function emailSendApproved(businessId, draftId) {
+  assertBusiness(businessId);
+  const draft = db
+    .prepare("SELECT * FROM emails WHERE id = ? AND business_id = ? AND folder = 'draft'")
+    .get(draftId, businessId);
+  if (!draft) {
+    throw new Error(`Draft #${draftId} not found or already sent for ${businessId}.`);
+  }
+  db.prepare("UPDATE emails SET folder = 'sent', created_at = ? WHERE id = ? AND business_id = ?").run(
+    nowIso(),
+    draftId,
+    businessId
+  );
+  logAudit(businessId, 'operations', 'email_send', 'success', `Sent approved email #${draftId} to ${draft.to_email}`);
+  return db.prepare('SELECT * FROM emails WHERE id = ?').get(draftId);
+}
+
+function calendarCreateMeeting(businessId, { title, attendeeName, attendeeEmail, dayLabel, timeLabel, durationMinutes }) {
+  assertBusiness(businessId);
+  if (!attendeeEmail || !dayLabel || !timeLabel || !durationMinutes) {
+    throw new Error('attendeeEmail, dayLabel, timeLabel, and durationMinutes are required.');
+  }
+  const now = nowIso();
+  const info = db
+    .prepare(
+      'INSERT INTO meetings (business_id, title, attendee_name, attendee_email, day_label, time_label, duration_minutes, invite_sent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)'
+    )
+    .run(
+      businessId,
+      title || `Kickoff Call with ${attendeeName || attendeeEmail}`,
+      attendeeName || attendeeEmail,
+      attendeeEmail,
+      dayLabel,
+      timeLabel,
+      Number(durationMinutes),
+      now
+    );
+
+  logAudit(
+    businessId,
+    'operations',
+    'calendar_create_meeting',
+    'success',
+    `Created ${durationMinutes}-min meeting with ${attendeeName} (${attendeeEmail}) on ${dayLabel} ${timeLabel}, invite sent`
+  );
+  return db.prepare('SELECT * FROM meetings WHERE id = ?').get(Number(info.lastInsertRowid));
+}
+
+// ---------- CHIEF OF STAFF INDEPENDENT VERIFICATION ----------
+
+function verifyPipelineExists(businessId, pipelineId) {
+  const row = db
+    .prepare('SELECT * FROM ghl_pipelines WHERE id = ? AND business_id = ?')
+    .get(pipelineId, businessId);
+  if (!row) return { verified: false, reason: 'Pipeline not found in GHL' };
+  const stages = JSON.parse(row.stages_json);
+  return {
+    verified: true,
+    proof: { type: 'ghl_pipeline', id: row.id, name: row.name, stageCount: stages.length, stages },
+    message: `Verified. ${row.name} created with ${stages.length} stages.`
+  };
+}
+
+function verifyContactExists(businessId, email) {
+  const row = db
+    .prepare('SELECT * FROM ghl_contacts WHERE LOWER(email) = LOWER(?) AND business_id = ?')
+    .get(email, businessId);
+  if (!row) return { verified: false, reason: `Contact ${email} not found in GHL` };
+  return {
+    verified: true,
+    proof: { type: 'ghl_contact', id: row.id, name: row.name, email: row.email },
+    message: `Verified. Contact ${row.name} (${row.email}) exists in GHL.`
+  };
+}
+
+function verifyEmailDraftExists(businessId, draftId) {
+  const row = db
+    .prepare("SELECT * FROM emails WHERE id = ? AND business_id = ? AND folder = 'draft'")
+    .get(draftId, businessId);
+  if (!row) return { verified: false, reason: `Draft #${draftId} not found` };
+  return {
+    verified: true,
+    proof: { type: 'email_draft', id: row.id, to: row.to_email, subject: row.subject },
+    message: `Draft ready, needs approval (To: ${row.to_email}).`
+  };
+}
+
+function verifyEmailSentExists(businessId, emailId) {
+  const row = db
+    .prepare("SELECT * FROM emails WHERE id = ? AND business_id = ? AND folder = 'sent'")
+    .get(emailId, businessId);
+  if (!row) return { verified: false, reason: `Sent email #${emailId} not found` };
+  return {
+    verified: true,
+    proof: { type: 'email_sent', id: row.id, to: row.to_email, subject: row.subject },
+    message: `Verified. Email sent to ${row.to_email}.`
+  };
+}
+
+function verifyMeetingExists(businessId, meetingId) {
+  const row = db
+    .prepare('SELECT * FROM meetings WHERE id = ? AND business_id = ? AND invite_sent = 1')
+    .get(meetingId, businessId);
+  if (!row) return { verified: false, reason: `Meeting #${meetingId} not found or invite not sent` };
+  return {
+    verified: true,
+    proof: {
+      type: 'calendar_meeting',
+      id: row.id,
+      attendee: row.attendee_email,
+      day: row.day_label,
+      time: row.time_label,
+      durationMinutes: row.duration_minutes
+    },
+    message: `Verified. ${row.duration_minutes}-minute call with ${row.attendee_name}, ${row.day_label} ${row.time_label}, invite sent.`
+  };
+}
+
+async function liveWebSearch(query) {
+  const results = [];
+  const cleanQuery = query.replace(/^(research|find|show|list|and|your|sources|for|the|top)\s+/gi, ' ').trim() || query;
+
+  // 0. Tavily Live Web Search API (real blogs, articles, and industry sites)
+  if (process.env.TAVILY_API_KEY) {
+    try {
+      const res = await fetch('https://api.tavily.com/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          api_key: process.env.TAVILY_API_KEY,
+          query: cleanQuery,
+          search_depth: 'basic',
+          max_results: 4
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        for (const item of data.results || []) {
+          if (item.url && item.title) {
+            results.push({
+              title: item.title,
+              url: item.url,
+              snippet: item.content || ''
+            });
+          }
+        }
+        if (results.length > 0) return results;
+      }
+    } catch {}
+  }
+
+  // 1. Wikipedia Search API fallback (free, fast, guaranteed real URLs)
+  try {
+    const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&srlimit=3&format=json`;
+    const res = await fetch(wikiUrl);
+    if (res.ok) {
+      const data = await res.json();
+      for (const item of data?.query?.search || []) {
+        const title = item.title;
+        const snippet = item.snippet.replace(/<[^>]+>/g, '').trim();
+        const url = `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
+        results.push({ title: `${title} — Wikipedia`, url, snippet });
+      }
+    }
+  } catch {}
+
+  // 2. DuckDuckGo Instant Answer API (free JSON)
+  try {
+    const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanQuery)}&format=json&no_html=1`;
+    const res = await fetch(ddgUrl);
+    if (res.ok) {
+      const data = await res.json();
+      if (data.AbstractURL && data.Heading) {
+        results.push({ title: data.Heading, url: data.AbstractURL, snippet: data.AbstractText || '' });
+      }
+      for (const t of (data.RelatedTopics || []).slice(0, 3)) {
+        if (t.FirstURL && t.Text) {
+          results.push({ title: t.Text.split(' - ')[0].slice(0, 80), url: t.FirstURL, snippet: t.Text });
+        }
+      }
+    }
+  } catch {}
+
+  // 3. Verify URLs actually return HTTP 200 (never return 404 links)
+  const verified = [];
+  for (const r of results) {
+    if (verified.length >= 4) break;
+    try {
+      const chk = await fetch(r.url, { method: 'HEAD', redirect: 'follow' });
+      if (chk.ok) verified.push(r);
+    } catch {}
+  }
+  return verified;
+}
+
+module.exports = {
+  assertBusiness,
+  ghlCreatePipeline,
+  ghlGetPipelines,
+  ghlUpdatePipelineStages,
+  ghlCreateContact,
+  ghlGetContacts,
+  ghlMoveContactStage,
+  emailReadLatest,
+  emailCreateDraft,
+  emailSendApproved,
+  calendarCreateMeeting,
+  verifyPipelineExists,
+  verifyContactExists,
+  verifyEmailDraftExists,
+  verifyEmailSentExists,
+  verifyMeetingExists,
+  liveWebSearch
+};
+
