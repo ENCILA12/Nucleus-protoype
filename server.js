@@ -215,7 +215,7 @@ const handleRequest = async (req, res) => {
       authUrl.searchParams.set('response_type', 'code');
       authUrl.searchParams.set('client_id', clientId);
       authUrl.searchParams.set('redirect_uri', redirectUri);
-      authUrl.searchParams.set('scope', 'contacts.readonly contacts.write opportunities.readonly opportunities.write calendars.readonly calendars.write');
+      authUrl.searchParams.set('scope', 'contacts.readonly contacts.write opportunities.readonly opportunities.write calendars.readonly calendars.write pipelines.create');
       authUrl.searchParams.set('state', businessId);
       res.writeHead(302, { Location: authUrl.toString() });
       return res.end();

@@ -423,18 +423,38 @@ async function ghlCreatePipelineLive(businessId, name, stages) {
   if (intg.mode !== 'live' || !intg.config.apiKey || !intg.config.locationId) {
     return ghlCreatePipeline(businessId, name, stages);
   }
-  // In Live GHL mode, check if the pipeline already exists in real GHL
   const existingLive = await ghlGetPipelinesLive(businessId);
   const match = existingLive.find((p) => p.name.toLowerCase() === name.toLowerCase());
   if (match) {
     return { created: false, alreadyExisted: true, live: true, pipeline: match };
   }
-  // GHL API v2 does not support creating pipelines via OAuth/PIT; never fake success in Live mode!
-  throw new Error(
-    `GoHighLevel API does not support creating new pipelines remotely (existing live pipelines: ${
-      existingLive.map((p) => p.name).join(', ') || 'none'
-    }). Please create "${name}" directly in GHL → Opportunities → Pipelines.`
-  );
+
+  // Call GHL Create Pipeline endpoint (requires Version: v4 and scope: pipelines.create)
+  const payload = {
+    name,
+    stages: (stages || ['New Lead', 'Contacted', 'Booked', 'Won', 'Lost']).map((s, idx) => ({
+      name: String(s).trim(),
+      position: idx,
+      showInFunnel: true
+    }))
+  };
+  const data = await ghlRequest(intg.config.apiKey, `/opportunities/pipelines?locationId=${encodeURIComponent(intg.config.locationId)}`, {
+    method: 'POST',
+    headers: { Version: 'v4' },
+    body: JSON.stringify(payload)
+  });
+  const created = data.pipeline || data;
+  logAudit(businessId, 'sales', 'ghl_live_create_pipeline', 'success', `Created live GHL pipeline "${name}"`);
+  return {
+    created: true,
+    live: true,
+    pipeline: {
+      id: created.id || name,
+      business_id: businessId,
+      name: created.name || name,
+      stages: (created.stages || payload.stages).map((s) => s.name || s)
+    }
+  };
 }
 
 async function verifyPipelineExistsLive(businessId, pipelineId, pipelineName) {
