@@ -12,11 +12,15 @@ async function pickAvailableGroqModel(apiKey) {
     });
     if (res.ok) {
       const data = await res.json();
-      const ids = (data.data || []).map((m) => m.id).filter((id) => !id.includes('whisper') && !id.includes('guard'));
+      const ids = (data.data || [])
+        .map((m) => m.id)
+        .filter((id) => !/whisper|guard|orpheus|tts|playai|distil/i.test(id));
       const preferred =
+        ids.find((id) => id === 'llama-3.1-8b-instant') ||
         ids.find((id) => id.includes('llama-3.1-8b')) ||
         ids.find((id) => id.includes('llama-3.3')) ||
         ids.find((id) => id.includes('llama')) ||
+        ids.find((id) => id.includes('gpt-oss')) ||
         ids[0];
       if (preferred) {
         cachedModel = preferred;
