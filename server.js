@@ -35,12 +35,67 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml'
 };
 
-function sendJson(res, status, data) {
+function parseCookies(req) {
+  const list = {};
+  const rc = req.headers.cookie;
+  if (!rc) return list;
+  rc.split(';').forEach((cookie) => {
+    const parts = cookie.split('=');
+    const key = parts.shift().trim();
+    const val = decodeURIComponent(parts.join('='));
+    list[key] = val;
+  });
+  return list;
+}
+
+function buildIntegrationCookieMap(req) {
+  const cookies = parseCookies(req);
+  if (!cookies.nucleus_intg) return {};
+  try {
+    return JSON.parse(Buffer.from(cookies.nucleus_intg, 'base64url').toString('utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+
+function hydrateIntegrationsFromCookie(req) {
+  const map = buildIntegrationCookieMap(req);
+  const now = nowIso();
+  for (const [bizId, providers] of Object.entries(map)) {
+    const bizExists = db.prepare('SELECT id FROM businesses WHERE id = ?').get(bizId);
+    if (!bizExists) continue;
+    for (const [provider, data] of Object.entries(providers || {})) {
+      if (!data || data.mode !== 'live') continue;
+      db.prepare("UPDATE integrations SET mode = 'live', config_json = ?, updated_at = ? WHERE business_id = ? AND provider = ?").run(
+        JSON.stringify(data.config || {}),
+        now,
+        bizId,
+        provider
+      );
+    }
+  }
+}
+
+function makeIntegrationCookieHeader(req, businessId, provider, mode, config) {
+  const map = buildIntegrationCookieMap(req);
+  if (!map[businessId]) map[businessId] = {};
+  if (mode === 'live') {
+    map[businessId][provider] = { mode: 'live', config };
+  } else {
+    delete map[businessId][provider];
+  }
+  const encoded = Buffer.from(JSON.stringify(map)).toString('base64url');
+  const isHttps = (req.headers['x-forwarded-proto'] || '').includes('https');
+  return `nucleus_intg=${encoded}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${isHttps ? '; Secure' : ''}`;
+}
+
+function sendJson(res, status, data, extraHeaders = {}) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    ...extraHeaders
   });
   res.end(JSON.stringify(data));
 }
@@ -132,6 +187,7 @@ const handleRequest = async (req, res) => {
   const pathname = reqUrl.pathname;
 
   try {
+    hydrateIntegrationsFromCookie(req);
     // ---------- 1-CLICK OAUTH2 (GOOGLE GMAIL/CALENDAR & GOHIGHLEVEL) ----------
     if (req.method === 'GET' && pathname === '/api/oauth/google/start') {
       const businessId = reqUrl.searchParams.get('businessId') || 'company_a';
@@ -185,19 +241,21 @@ const handleRequest = async (req, res) => {
         if (uData.email) emailAddr = uData.email;
       } catch {}
 
-      const cfg = JSON.stringify({
+      const cfgObj = {
         address: emailAddr,
         oauthAccessToken: tokens.access_token,
         oauthRefreshToken: tokens.refresh_token || null,
         authType: 'oauth2'
-      });
+      };
+      const cfg = JSON.stringify(cfgObj);
       db.prepare("UPDATE integrations SET mode = 'live', config_json = ?, updated_at = ? WHERE business_id = ? AND provider IN ('email', 'calendar')").run(
         cfg,
         nowIso(),
         businessId
       );
       logAudit(businessId, 'owner', 'oauth_google_connect', 'success', `Connected Google (${emailAddr}) via 1-click OAuth`);
-      res.writeHead(302, { Location: '/?connected=google' });
+      const cookieVal = makeIntegrationCookieHeader(req, businessId, 'email', 'live', cfgObj);
+      res.writeHead(302, { Location: '/?connected=google', 'Set-Cookie': cookieVal });
       return res.end();
     }
 
@@ -237,19 +295,21 @@ const handleRequest = async (req, res) => {
       const tokens = await tokenRes.json();
       if (!tokenRes.ok) throw new Error(tokens.error_description || 'GHL OAuth token exchange failed');
 
-      const cfg = JSON.stringify({
+      const cfgObj = {
         locationId: tokens.locationId,
         apiKey: tokens.access_token,
         refreshToken: tokens.refresh_token || null,
         authType: 'oauth2'
-      });
+      };
+      const cfg = JSON.stringify(cfgObj);
       db.prepare("UPDATE integrations SET mode = 'live', config_json = ?, updated_at = ? WHERE business_id = ? AND provider = 'ghl'").run(
         cfg,
         nowIso(),
         businessId
       );
       logAudit(businessId, 'owner', 'oauth_ghl_connect', 'success', `Connected GHL Location ${tokens.locationId} via 1-click OAuth`);
-      res.writeHead(302, { Location: '/?connected=ghl' });
+      const cookieVal = makeIntegrationCookieHeader(req, businessId, 'ghl', 'live', cfgObj);
+      res.writeHead(302, { Location: '/?connected=ghl', 'Set-Cookie': cookieVal });
       return res.end();
     }
 
@@ -463,6 +523,7 @@ const handleRequest = async (req, res) => {
       const intId = Number(intMatch[1]);
       const body = await readBody(req);
       const businessId = body.businessId || 'company_a';
+      const existingInt = db.prepare('SELECT provider FROM integrations WHERE id = ? AND business_id = ?').get(intId, businessId);
       db.prepare('UPDATE integrations SET mode = ?, config_json = ?, updated_at = ? WHERE id = ? AND business_id = ?').run(
         body.mode || 'sandbox',
         JSON.stringify(body.config || {}),
@@ -471,7 +532,10 @@ const handleRequest = async (req, res) => {
         businessId
       );
       logAudit(businessId, 'owner', 'update_integration', 'success', `Updated integration #${intId} (${body.mode || 'sandbox'})`);
-      return sendJson(res, 200, { ok: true, state: await getScopedState(businessId) });
+      const cookieHeader = existingInt
+        ? { 'Set-Cookie': makeIntegrationCookieHeader(req, businessId, existingInt.provider, body.mode || 'sandbox', body.config || {}) }
+        : {};
+      return sendJson(res, 200, { ok: true, state: await getScopedState(businessId) }, cookieHeader);
     }
 
     // ---------- TOOL ENDPOINTS FOR LOCAL n8n WORKFLOWS ----------
