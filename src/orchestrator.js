@@ -910,11 +910,11 @@ async function decideApproval(businessId, approvalId, decision, edits = null) {
         ).run(edits.subject || null, edits.body || null, payload.draftId, businessId);
       }
       const sent = await tools.emailSendApprovedLive(businessId, payload.draftId);
-      tools.ghlMoveContactStage(businessId, { email: payload.toEmail, stage: 'Contacted' });
+      await tools.ghlMoveContactStageLive(businessId, { email: payload.toEmail, stage: 'Contacted' });
       check = tools.verifyEmailSentExists(businessId, sent.id);
     } else if (approval.action_type === 'send_invite') {
       const meeting = tools.calendarCreateMeeting(businessId, payload);
-      tools.ghlMoveContactStage(businessId, { email: payload.attendeeEmail, stage: 'Booked' });
+      await tools.ghlMoveContactStageLive(businessId, { email: payload.attendeeEmail, stage: 'Booked' });
       check = tools.verifyMeetingExists(businessId, meeting.id);
     } else {
       throw new Error(`Unsupported approval action: ${approval.action_type}`);

@@ -498,10 +498,73 @@ async function ghlCreateContactLive(businessId, contactPayload) {
       source: contactPayload.source || 'Nucleus AI'
     })
   });
+  const liveContactId = data?.contact?.id || null;
   logAudit(businessId, 'sales', 'ghl_live_create_contact', 'success', `Created live GHL contact ${contactPayload.name} (${contactPayload.email})`);
   // Mirror to local table so Kanban stays in sync
   const local = ghlCreateContact(businessId, contactPayload);
-  return { ...local, liveId: data?.contact?.id || null, live: true };
+
+  // Also create a live Opportunity in the first available GHL pipeline so it appears & moves in GHL Opportunities
+  let liveOppId = null;
+  if (liveContactId) {
+    try {
+      const pData = await ghlRequest(
+        intg.config.apiKey,
+        `/opportunities/pipelines?locationId=${encodeURIComponent(intg.config.locationId)}`
+      );
+      const firstPipeline = (pData.pipelines || [])[0];
+      if (firstPipeline && (firstPipeline.stages || []).length > 0) {
+        const targetStageName = contactPayload.stage || 'New Lead';
+        const matchedStage =
+          firstPipeline.stages.find((s) => s.name.toLowerCase() === targetStageName.toLowerCase()) ||
+          firstPipeline.stages[0];
+        const oppRes = await ghlRequest(intg.config.apiKey, '/opportunities/', {
+          method: 'POST',
+          body: JSON.stringify({
+            pipelineId: firstPipeline.id,
+            locationId: intg.config.locationId,
+            name: contactPayload.name,
+            pipelineStageId: matchedStage.id,
+            status: 'open',
+            contactId: liveContactId
+          })
+        });
+        liveOppId = oppRes?.opportunity?.id || null;
+        if (liveOppId && local?.contact?.id) {
+          db.prepare('UPDATE ghl_contacts SET ghl_opportunity_id = ? WHERE id = ?').run(liveOppId, local.contact.id);
+        }
+      }
+    } catch {}
+  }
+
+  return { ...local, liveId: liveContactId, liveOppId, live: true };
+}
+
+async function ghlMoveContactStageLive(businessId, { contactId = null, email = null, stage }) {
+  const localRes = ghlMoveContactStage(businessId, { contactId, email, stage });
+  if (!localRes.moved) return localRes;
+
+  const intg = getIntegration(businessId, 'ghl');
+  const oppId = localRes.contact?.ghl_opportunity_id;
+  if (intg.mode === 'live' && intg.config.apiKey && intg.config.locationId && oppId) {
+    try {
+      const pData = await ghlRequest(
+        intg.config.apiKey,
+        `/opportunities/pipelines?locationId=${encodeURIComponent(intg.config.locationId)}`
+      );
+      for (const p of pData.pipelines || []) {
+        const st = (p.stages || []).find((s) => s.name.toLowerCase() === stage.toLowerCase());
+        if (st) {
+          await ghlRequest(intg.config.apiKey, `/opportunities/${encodeURIComponent(oppId)}`, {
+            method: 'PUT',
+            body: JSON.stringify({ pipelineStageId: st.id })
+          });
+          logAudit(businessId, 'sales', 'ghl_live_move_stage', 'success', `Moved live GHL opportunity ${oppId} to "${stage}"`);
+          break;
+        }
+      }
+    } catch {}
+  }
+  return localRes;
 }
 
 async function verifyContactExistsLive(businessId, email, liveId = null) {
@@ -732,6 +795,7 @@ module.exports = {
   ghlCreatePipelineLive,
   verifyPipelineExistsLive,
   ghlCreateContactLive,
+  ghlMoveContactStageLive,
   verifyContactExistsLive,
   ghlGetPipelinesLive,
   emailReadLatestLive,

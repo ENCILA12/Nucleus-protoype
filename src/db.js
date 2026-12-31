@@ -39,6 +39,7 @@ function initDb() {
       email TEXT NOT NULL,
       source TEXT,
       notes TEXT,
+      ghl_opportunity_id TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -140,6 +141,10 @@ function initDb() {
       created_at TEXT NOT NULL
     );
   `);
+
+  try {
+    db.exec('ALTER TABLE ghl_contacts ADD COLUMN ghl_opportunity_id TEXT');
+  } catch {}
 
   const count = db.prepare('SELECT COUNT(*) as c FROM businesses').get().c;
   if (count === 0) {

@@ -480,7 +480,7 @@ const handleRequest = async (req, res) => {
       const contactId = Number(ghlStageMatch[1]);
       const body = await readBody(req);
       const businessId = body.businessId || 'company_a';
-      const moved = tools.ghlMoveContactStage(businessId, { contactId, stage: body.stage });
+      const moved = await tools.ghlMoveContactStageLive(businessId, { contactId, stage: body.stage });
       return sendJson(res, 200, { ...moved, state: await getScopedState(businessId) });
     }
 
