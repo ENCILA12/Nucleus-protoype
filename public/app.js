@@ -1,4 +1,6 @@
-let activeBusinessId = 'company_a';
+const urlParams = new URLSearchParams(window.location.search);
+let activeBusinessId = urlParams.get('businessId') || localStorage.getItem('nucleus_active_biz') || 'company_a';
+localStorage.setItem('nucleus_active_biz', activeBusinessId);
 let currentState = null;
 let isBusy = false;
 let editingPipelineId = null;
@@ -64,6 +66,7 @@ function renderAll() {
   switcher.querySelectorAll('.company-tab').forEach((btn) => {
     btn.onclick = () => {
       activeBusinessId = btn.dataset.biz;
+      localStorage.setItem('nucleus_active_biz', activeBusinessId);
       fetchState();
     };
   });
@@ -951,6 +954,7 @@ window.dropContactStage = (event, stage) => {
 
 window.switchCompany = (id) => {
   activeBusinessId = id;
+  localStorage.setItem('nucleus_active_biz', activeBusinessId);
   fetchState();
 };
 

@@ -255,7 +255,7 @@ const handleRequest = async (req, res) => {
       );
       logAudit(businessId, 'owner', 'oauth_google_connect', 'success', `Connected Google (${emailAddr}) via 1-click OAuth`);
       const cookieVal = makeIntegrationCookieHeader(req, businessId, 'email', 'live', cfgObj);
-      res.writeHead(302, { Location: '/?connected=google', 'Set-Cookie': cookieVal });
+      res.writeHead(302, { Location: `/?connected=google&businessId=${encodeURIComponent(businessId)}`, 'Set-Cookie': cookieVal });
       return res.end();
     }
 
@@ -309,7 +309,7 @@ const handleRequest = async (req, res) => {
       );
       logAudit(businessId, 'owner', 'oauth_ghl_connect', 'success', `Connected GHL Location ${tokens.locationId} via 1-click OAuth`);
       const cookieVal = makeIntegrationCookieHeader(req, businessId, 'ghl', 'live', cfgObj);
-      res.writeHead(302, { Location: '/?connected=ghl', 'Set-Cookie': cookieVal });
+      res.writeHead(302, { Location: `/?connected=ghl&businessId=${encodeURIComponent(businessId)}`, 'Set-Cookie': cookieVal });
       return res.end();
     }
 
