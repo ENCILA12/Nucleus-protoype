@@ -53,15 +53,16 @@ function renderAll() {
   if (!currentState) return;
   const s = currentState;
 
-  // Company Switcher
+  // Company Switcher with live connection indicator (0/2, 1/2, 2/2)
   const switcher = document.getElementById('companySwitcher');
-  switcher.innerHTML = s.businesses
-    .map(
-      (b) =>
-        `<button class="company-tab ${b.id === activeBusinessId ? 'active' : ''}" data-biz="${esc(b.id)}">${esc(
-          b.name
-        )}</button>`
-    )
+  switcher.innerHTML = (s.companyMap || s.businesses)
+    .map((b) => {
+      const lc = b.liveCount || 0;
+      const dotColor = lc === 2 ? '#10b981' : lc === 1 ? '#f59e0b' : '#94a3b8';
+      return `<button class="company-tab ${b.id === activeBusinessId ? 'active' : ''}" data-biz="${esc(b.id)}" title="${lc}/2 live apps connected (GHL & Gmail)">
+        <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${dotColor};margin-right:5px"></span>${esc(b.name)} <span style="font-size:10.5px;opacity:0.75">(${lc}/2)</span>
+      </button>`;
+    })
     .join('');
   switcher.querySelectorAll('.company-tab').forEach((btn) => {
     btn.onclick = () => {
@@ -135,7 +136,7 @@ function renderAll() {
     `;
   }
 
-  // Company Map
+  // Company Map (shows GHL + Gmail connection status per business)
   document.getElementById('companyMapGrid').innerHTML = (s.companyMap || [])
     .map(
       (b) => `
@@ -145,7 +146,11 @@ function renderAll() {
             <h3>${esc(b.name)}</h3>
             <p class="card-sub">${esc(b.industry)}</p>
           </div>
-          <span class="badge ${b.id === activeBusinessId ? 'badge-info' : 'badge-ok'}">${b.id === activeBusinessId ? 'Active' : 'Online'}</span>
+          <span class="badge ${b.id === activeBusinessId ? 'badge-info' : 'badge-ok'}">${b.id === activeBusinessId ? 'Active' : 'Switch →'}</span>
+        </div>
+        <div class="row-gap" style="flex-wrap:wrap; margin-bottom:10px">
+          <span class="badge ${b.liveGhl ? 'badge-ok' : 'badge-warn'}">${b.liveGhl ? '✓ GHL Live' : '○ GHL Not Connected'}</span>
+          <span class="badge ${b.liveEmail ? 'badge-ok' : 'badge-warn'}">${b.liveEmail ? `✓ Gmail: ${esc(b.liveEmailAddr || 'Live')}` : '○ Gmail Not Connected'}</span>
         </div>
         <div class="row-between hint">
           <span>${b.pipelinesCount} pipelines · ${b.contactsCount} contacts</span>

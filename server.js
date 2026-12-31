@@ -143,13 +143,24 @@ async function getScopedState(businessId) {
     const r = orchestrator.getChiefOfStaffReport(b.id);
     const pCount = db.prepare('SELECT COUNT(*) as c FROM ghl_pipelines WHERE business_id = ?').get(b.id).c;
     const cCount = db.prepare('SELECT COUNT(*) as c FROM ghl_contacts WHERE business_id = ?').get(b.id).c;
+    const ints = db.prepare('SELECT provider, mode, config_json FROM integrations WHERE business_id = ?').all(b.id);
+    const ghlInt = ints.find((i) => i.provider === 'ghl');
+    const emailInt = ints.find((i) => i.provider === 'email');
+    const liveGhl = ghlInt?.mode === 'live';
+    const liveEmail = emailInt?.mode === 'live';
+    let emailAddr = null;
+    try { emailAddr = JSON.parse(emailInt?.config_json || '{}').address || null; } catch {}
     return {
       ...b,
       scorePercent: r.scorePercent,
       verified: r.verified,
       waitingApproval: r.waitingApproval,
       pipelinesCount: pCount,
-      contactsCount: cCount
+      contactsCount: cCount,
+      liveGhl,
+      liveEmail,
+      liveEmailAddr: liveEmail ? emailAddr : null,
+      liveCount: (liveGhl ? 1 : 0) + (liveEmail ? 1 : 0)
     };
   });
 
