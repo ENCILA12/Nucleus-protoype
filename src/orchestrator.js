@@ -568,7 +568,7 @@ async function handleProcessLatestEmail(business, source, title) {
       notes: email.subject
     });
     savedContact = contactRes.contact;
-    const contactCheck = await tools.verifyContactExistsLive(business.id, savedContact.email);
+    const contactCheck = await tools.verifyContactExistsLive(business.id, savedContact.email, contactRes.liveId || null);
     tCrm = createTask({
       businessId: business.id,
       source,
@@ -751,7 +751,7 @@ async function submitRequest({ businessId, source, text, details = '' }) {
       stage: parsed.stage || 'New Lead',
       source: 'Owner Request'
     });
-    const check = await tools.verifyContactExistsLive(business.id, res.contact.email);
+    const check = await tools.verifyContactExistsLive(business.id, res.contact.email, res.liveId || null);
     const t = createTask({
       businessId: business.id,
       source,

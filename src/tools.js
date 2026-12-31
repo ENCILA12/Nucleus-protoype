@@ -443,10 +443,23 @@ async function ghlCreateContactLive(businessId, contactPayload) {
   return { ...local, liveId: data?.contact?.id || null, live: true };
 }
 
-async function verifyContactExistsLive(businessId, email) {
+async function verifyContactExistsLive(businessId, email, liveId = null) {
   const intg = getIntegration(businessId, 'ghl');
   if (intg.mode !== 'live' || !intg.config.apiKey || !intg.config.locationId) {
     return verifyContactExists(businessId, email);
+  }
+  if (liveId) {
+    try {
+      const direct = await ghlRequest(intg.config.apiKey, `/contacts/${encodeURIComponent(liveId)}`);
+      const c = direct.contact || direct;
+      if (c && c.id) {
+        return {
+          verified: true,
+          proof: { type: 'ghl_live_contact', id: c.id, email: c.email || email, locationId: intg.config.locationId },
+          message: `Verified in live GHL. Contact ${c.contactName || c.firstName || email} (${c.email || email}) exists.`
+        };
+      }
+    } catch {}
   }
   const data = await ghlRequest(
     intg.config.apiKey,
