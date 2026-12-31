@@ -620,6 +620,75 @@ async function getGoogleAccessToken(businessId, config) {
   return config.oauthAccessToken;
 }
 
+async function emailListLive(businessId) {
+  const intg = getIntegration(businessId, 'email');
+  if (intg.mode !== 'live' || intg.config.authType !== 'oauth2' || (!intg.config.oauthAccessToken && !intg.config.oauthRefreshToken)) {
+    return null;
+  }
+  const token = await getGoogleAccessToken(businessId, intg.config);
+  const listRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=5&q=in:inbox', {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!listRes.ok) return null;
+  const listData = await listRes.json();
+  const msgs = listData?.messages || [];
+  const liveEmails = [];
+  for (const m of msgs) {
+    try {
+      const mRes = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!mRes.ok) continue;
+      const mData = await mRes.json();
+      const headers = mData?.payload?.headers || [];
+      const getH = (n) => (headers.find((h) => h.name.toLowerCase() === n.toLowerCase()) || {}).value || '';
+      const fromRaw = getH('From');
+      const matchFrom = fromRaw.match(/^(?:"?([^"]*)"?\s)?<?([^\s<>]+@[^\s<>]+)>?$/);
+      liveEmails.push({
+        id: m.id,
+        folder: 'inbox',
+        from_name: (matchFrom && matchFrom[1] ? matchFrom[1] : fromRaw).trim(),
+        from_email: (matchFrom && matchFrom[2] ? matchFrom[2] : fromRaw).trim(),
+        to_email: intg.config.address || 'me@gmail.com',
+        subject: getH('Subject') || '(No Subject)',
+        body: mData.snippet || ''
+      });
+    } catch {}
+  }
+  const localDraftsAndSent = db
+    .prepare("SELECT * FROM emails WHERE business_id = ? AND folder IN ('draft', 'sent') ORDER BY id DESC LIMIT 10")
+    .all(businessId);
+  return [...localDraftsAndSent, ...liveEmails];
+}
+
+async function calendarListLive(businessId) {
+  const intg = getIntegration(businessId, 'email');
+  if (intg.mode !== 'live' || intg.config.authType !== 'oauth2' || (!intg.config.oauthAccessToken && !intg.config.oauthRefreshToken)) {
+    return null;
+  }
+  try {
+    const token = await getGoogleAccessToken(businessId, intg.config);
+    const now = new Date().toISOString();
+    const res = await fetch(
+      `https://www.googleapis.com/calendar/v3/calendars/primary/events?maxResults=5&singleEvents=true&orderBy=startTime&timeMin=${encodeURIComponent(now)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return (data.items || []).map((ev) => ({
+      id: ev.id,
+      title: ev.summary || '(No Title)',
+      day_label: (ev.start?.dateTime || ev.start?.date || '').slice(0, 10),
+      time_label: ev.start?.dateTime ? new Date(ev.start.dateTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'All day',
+      duration_minutes: 30,
+      attendee_email: (ev.attendees && ev.attendees[0]?.email) || intg.config.address || '',
+      live: true
+    }));
+  } catch {
+    return null;
+  }
+}
+
 async function emailReadLatestLive(businessId) {
   const intg = getIntegration(businessId, 'email');
   if (intg.mode !== 'live') {
@@ -799,6 +868,8 @@ module.exports = {
   verifyContactExistsLive,
   ghlGetPipelinesLive,
   emailReadLatestLive,
+  emailListLive,
+  calendarListLive,
   emailSendApprovedLive,
   testIntegrationConnection
 };

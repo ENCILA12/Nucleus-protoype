@@ -133,8 +133,16 @@ async function getScopedState(businessId) {
     pipelines = await tools.ghlGetPipelinesLive(businessId);
   } catch {}
   const contacts = tools.ghlGetContacts(businessId);
-  const emails = db.prepare('SELECT * FROM emails WHERE business_id = ? ORDER BY id DESC').all(businessId);
-  const meetings = db.prepare('SELECT * FROM meetings WHERE business_id = ? ORDER BY id DESC').all(businessId);
+  let emails = db.prepare('SELECT * FROM emails WHERE business_id = ? ORDER BY id DESC').all(businessId);
+  try {
+    const liveEmails = await tools.emailListLive(businessId);
+    if (liveEmails) emails = liveEmails;
+  } catch {}
+  let meetings = db.prepare('SELECT * FROM meetings WHERE business_id = ? ORDER BY id DESC').all(businessId);
+  try {
+    const liveMeetings = await tools.calendarListLive(businessId);
+    if (liveMeetings) meetings = liveMeetings;
+  } catch {}
   const integrations = db.prepare('SELECT * FROM integrations WHERE business_id = ? ORDER BY id ASC').all(businessId);
   const agents = db.prepare('SELECT * FROM agents WHERE business_id = ? ORDER BY is_core DESC, id ASC').all(businessId);
   const report = orchestrator.getChiefOfStaffReport(businessId);

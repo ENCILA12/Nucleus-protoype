@@ -361,7 +361,16 @@ function renderAll() {
         )
         .join('');
 
-  // Emails & Calendar
+  // Emails & Calendar (hide fake sandbox controls when Live Gmail is connected)
+  const emailInt = (s.integrations || []).find((i) => i.provider === 'email');
+  const isLiveEmail = emailInt && emailInt.mode === 'live';
+  const customEmailForm = document.getElementById('customEmailForm');
+  const simLeadBtn = document.getElementById('simLeadEmailBtn');
+  const simNewsBtn = document.getElementById('simNewsEmailBtn');
+  if (customEmailForm) customEmailForm.style.display = isLiveEmail ? 'none' : 'flex';
+  if (simLeadBtn) simLeadBtn.style.display = isLiveEmail ? 'none' : 'inline-block';
+  if (simNewsBtn) simNewsBtn.style.display = isLiveEmail ? 'none' : 'inline-block';
+
   document.getElementById('emailsList').innerHTML =
     s.emails.length === 0
       ? `<div class="hint">No emails yet.</div>`
