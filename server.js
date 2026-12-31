@@ -198,15 +198,15 @@ const handleRequest = async (req, res) => {
       return res.end();
     }
 
-    if (req.method === 'GET' && pathname === '/api/oauth/ghl/start') {
+    if (req.method === 'GET' && (pathname === '/api/oauth/crm/start' || pathname === '/api/oauth/ghl/start')) {
       const businessId = reqUrl.searchParams.get('businessId') || 'company_a';
       const clientId = process.env.GHL_CLIENT_ID;
       const proto = req.headers['x-forwarded-proto'] || 'http';
       const host = req.headers.host || `localhost:${PORT}`;
-      const redirectUri = process.env.GHL_REDIRECT_URI || `${proto}://${host}/api/oauth/ghl/callback`;
+      const redirectUri = process.env.GHL_REDIRECT_URI || `${proto}://${host}/api/oauth/crm/callback`;
       if (!clientId) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        return res.end(`<h3>GoHighLevel OAuth not configured yet</h3><p>Add <code>GHL_CLIENT_ID</code> and <code>GHL_CLIENT_SECRET</code> to your environment variables, with redirect URI: <code>${redirectUri}</code></p><p><a href="/">← Back to Nucleus</a></p>`);
+        return res.end(`<h3>CRM OAuth not configured yet</h3><p>Add <code>GHL_CLIENT_ID</code> and <code>GHL_CLIENT_SECRET</code> to your environment variables, with redirect URI: <code>${redirectUri}</code></p><p><a href="/">← Back to Nucleus</a></p>`);
       }
       const authUrl = new URL('https://marketplace.gohighlevel.com/oauth/chooselocation');
       authUrl.searchParams.set('response_type', 'code');
@@ -218,7 +218,7 @@ const handleRequest = async (req, res) => {
       return res.end();
     }
 
-    if (req.method === 'GET' && pathname === '/api/oauth/ghl/callback') {
+    if (req.method === 'GET' && (pathname === '/api/oauth/crm/callback' || pathname === '/api/oauth/ghl/callback')) {
       const code = reqUrl.searchParams.get('code');
       const businessId = reqUrl.searchParams.get('state') || 'company_a';
       const tokenRes = await fetch('https://services.leadconnectorhq.com/oauth/token', {

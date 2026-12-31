@@ -399,7 +399,7 @@ function renderAll() {
 
       if (intg.provider === 'ghl') {
         oneClickHtml = `
-          <a href="/api/oauth/ghl/start?businessId=${encodeURIComponent(activeBusinessId)}" class="btn btn-primary btn-sm" style="text-decoration:none;display:inline-block;text-align:center">
+          <a href="/api/oauth/crm/start?businessId=${encodeURIComponent(activeBusinessId)}" class="btn btn-primary btn-sm" style="text-decoration:none;display:inline-block;text-align:center">
             ${isLive && cfg.locationId ? 'Reconnect GoHighLevel' : '1-Click Connect GoHighLevel'}
           </a>`;
         advancedFields = `
