@@ -129,6 +129,127 @@ const handleRequest = async (req, res) => {
   const pathname = reqUrl.pathname;
 
   try {
+    // ---------- 1-CLICK OAUTH2 (GOOGLE GMAIL/CALENDAR & GOHIGHLEVEL) ----------
+    if (req.method === 'GET' && pathname === '/api/oauth/google/start') {
+      const businessId = reqUrl.searchParams.get('businessId') || 'company_a';
+      const clientId = process.env.GOOGLE_CLIENT_ID;
+      const proto = req.headers['x-forwarded-proto'] || 'http';
+      const host = req.headers.host || `localhost:${PORT}`;
+      const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${proto}://${host}/api/oauth/google/callback`;
+      if (!clientId) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(`<h3>Google OAuth not configured yet</h3><p>Add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> to your environment variables, with redirect URI: <code>${redirectUri}</code></p><p><a href="/">← Back to Nucleus</a></p>`);
+      }
+      const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      authUrl.searchParams.set('client_id', clientId);
+      authUrl.searchParams.set('redirect_uri', redirectUri);
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('access_type', 'offline');
+      authUrl.searchParams.set('prompt', 'consent');
+      authUrl.searchParams.set('scope', 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email');
+      authUrl.searchParams.set('state', businessId);
+      res.writeHead(302, { Location: authUrl.toString() });
+      return res.end();
+    }
+
+    if (req.method === 'GET' && pathname === '/api/oauth/google/callback') {
+      const code = reqUrl.searchParams.get('code');
+      const businessId = reqUrl.searchParams.get('state') || 'company_a';
+      const proto = req.headers['x-forwarded-proto'] || 'http';
+      const host = req.headers.host || `localhost:${PORT}`;
+      const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${proto}://${host}/api/oauth/google/callback`;
+
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: process.env.GOOGLE_CLIENT_ID,
+          client_secret: process.env.GOOGLE_CLIENT_SECRET,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code'
+        })
+      });
+      const tokens = await tokenRes.json();
+      if (!tokenRes.ok) throw new Error(tokens.error_description || 'Google OAuth token exchange failed');
+
+      let emailAddr = 'connected@gmail.com';
+      try {
+        const uRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+          headers: { Authorization: `Bearer ${tokens.access_token}` }
+        });
+        const uData = await uRes.json();
+        if (uData.email) emailAddr = uData.email;
+      } catch {}
+
+      const cfg = JSON.stringify({
+        address: emailAddr,
+        oauthAccessToken: tokens.access_token,
+        oauthRefreshToken: tokens.refresh_token || null,
+        authType: 'oauth2'
+      });
+      db.prepare("UPDATE integrations SET mode = 'live', config_json = ?, updated_at = ? WHERE business_id = ? AND provider IN ('email', 'calendar')").run(
+        cfg,
+        nowIso(),
+        businessId
+      );
+      logAudit(businessId, 'owner', 'oauth_google_connect', 'success', `Connected Google (${emailAddr}) via 1-click OAuth`);
+      res.writeHead(302, { Location: '/?connected=google' });
+      return res.end();
+    }
+
+    if (req.method === 'GET' && pathname === '/api/oauth/ghl/start') {
+      const businessId = reqUrl.searchParams.get('businessId') || 'company_a';
+      const clientId = process.env.GHL_CLIENT_ID;
+      const proto = req.headers['x-forwarded-proto'] || 'http';
+      const host = req.headers.host || `localhost:${PORT}`;
+      const redirectUri = process.env.GHL_REDIRECT_URI || `${proto}://${host}/api/oauth/ghl/callback`;
+      if (!clientId) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(`<h3>GoHighLevel OAuth not configured yet</h3><p>Add <code>GHL_CLIENT_ID</code> and <code>GHL_CLIENT_SECRET</code> to your environment variables, with redirect URI: <code>${redirectUri}</code></p><p><a href="/">← Back to Nucleus</a></p>`);
+      }
+      const authUrl = new URL('https://marketplace.gohighlevel.com/oauth/chooselocation');
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('client_id', clientId);
+      authUrl.searchParams.set('redirect_uri', redirectUri);
+      authUrl.searchParams.set('scope', 'contacts.readonly contacts.write opportunities.readonly opportunities.write calendars.readonly calendars.write');
+      authUrl.searchParams.set('state', businessId);
+      res.writeHead(302, { Location: authUrl.toString() });
+      return res.end();
+    }
+
+    if (req.method === 'GET' && pathname === '/api/oauth/ghl/callback') {
+      const code = reqUrl.searchParams.get('code');
+      const businessId = reqUrl.searchParams.get('state') || 'company_a';
+      const tokenRes = await fetch('https://services.leadconnectorhq.com/oauth/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: process.env.GHL_CLIENT_ID,
+          client_secret: process.env.GHL_CLIENT_SECRET,
+          grant_type: 'authorization_code',
+          code
+        })
+      });
+      const tokens = await tokenRes.json();
+      if (!tokenRes.ok) throw new Error(tokens.error_description || 'GHL OAuth token exchange failed');
+
+      const cfg = JSON.stringify({
+        locationId: tokens.locationId,
+        apiKey: tokens.access_token,
+        refreshToken: tokens.refresh_token || null,
+        authType: 'oauth2'
+      });
+      db.prepare("UPDATE integrations SET mode = 'live', config_json = ?, updated_at = ? WHERE business_id = ? AND provider = 'ghl'").run(
+        cfg,
+        nowIso(),
+        businessId
+      );
+      logAudit(businessId, 'owner', 'oauth_ghl_connect', 'success', `Connected GHL Location ${tokens.locationId} via 1-click OAuth`);
+      res.writeHead(302, { Location: '/?connected=ghl' });
+      return res.end();
+    }
+
     // ---------- API ROUTES ----------
     if (req.method === 'GET' && pathname === '/api/state') {
       const businessId = reqUrl.searchParams.get('businessId') || 'company_a';

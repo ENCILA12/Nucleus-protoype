@@ -389,38 +389,59 @@ function renderAll() {
 
   renderAuditLogs();
 
-  // Connected Apps & Settings (Sandbox or Live GHL / Live Gmail)
+  // Connected Apps & Settings (1-Click OAuth for non-technical users + Advanced manual fallback)
   document.getElementById('integrationsList').innerHTML = (s.integrations || [])
     .map((intg) => {
       const cfg = intg.config || {};
       const isLive = intg.mode === 'live';
-      let fieldsHtml = '';
+      let oneClickHtml = '';
+      let advancedFields = '';
+
       if (intg.provider === 'ghl') {
-        fieldsHtml = `
+        oneClickHtml = `
+          <a href="/api/oauth/ghl/start?businessId=${encodeURIComponent(activeBusinessId)}" class="btn btn-primary btn-sm" style="text-decoration:none;display:inline-block;text-align:center">
+            ${isLive && cfg.locationId ? 'Reconnect GoHighLevel' : '1-Click Connect GoHighLevel'}
+          </a>`;
+        advancedFields = `
           <input type="text" class="approval-edit-input" id="int-ghl-loc-${intg.id}" placeholder="GHL Location ID" value="${esc(cfg.locationId || '')}" />
           <input type="password" class="approval-edit-input" id="int-ghl-key-${intg.id}" placeholder="GHL Private Integration Token (pit-...)" value="${esc(cfg.apiKey || '')}" style="width:100%;padding:6px 9px;border:1px solid var(--border);border-radius:7px;font-size:12.5px" />`;
       } else if (intg.provider === 'email') {
-        fieldsHtml = `
+        oneClickHtml = `
+          <a href="/api/oauth/google/start?businessId=${encodeURIComponent(activeBusinessId)}" class="btn btn-primary btn-sm" style="text-decoration:none;display:inline-block;text-align:center">
+            ${isLive && cfg.address ? `Connected: ${esc(cfg.address)} (Reconnect)` : '1-Click Connect with Google'}
+          </a>`;
+        advancedFields = `
           <input type="text" class="approval-edit-input" id="int-email-addr-${intg.id}" placeholder="Gmail Address (e.g. test@gmail.com)" value="${esc(cfg.address || '')}" />
           <input type="password" class="approval-edit-input" id="int-email-pass-${intg.id}" placeholder="Gmail 16-char App Password" value="${esc(cfg.appPassword || '')}" style="width:100%;padding:6px 9px;border:1px solid var(--border);border-radius:7px;font-size:12.5px" />`;
       } else {
-        fieldsHtml = `<div class="hint">Timezone: <code>${esc(cfg.timezone || 'Asia/Manila')}</code></div>`;
+        oneClickHtml = `<span class="hint">Auto-connected with Google · Timezone: <code>${esc(cfg.timezone || 'Asia/Manila')}</code></span>`;
       }
 
       return `
         <div class="item-box stack-sm">
           <div class="row-between">
             <strong>${esc(intg.label)}</strong>
-            <select class="approval-edit-input" id="int-mode-${intg.id}" style="max-width:120px">
-              <option value="sandbox" ${!isLive ? 'selected' : ''}>Sandbox</option>
-              <option value="live" ${isLive ? 'selected' : ''}>Live API</option>
-            </select>
+            <span class="badge ${isLive ? 'badge-ok' : 'badge-info'}">${isLive ? 'LIVE' : 'SANDBOX'}</span>
           </div>
-          ${fieldsHtml}
-          <div class="row-between">
-            <span class="hint" id="int-status-${intg.id}">${isLive ? 'Live API Mode' : 'Sandbox Mode'}</span>
-            <button type="button" class="btn btn-primary btn-sm" onclick="saveAndTestIntegration(${intg.id}, '${esc(intg.provider)}')">Save &amp; Test</button>
+          <div class="row-between" style="flex-wrap:wrap;gap:8px">
+            ${oneClickHtml}
+            <span class="hint" id="int-status-${intg.id}">${isLive ? 'Using real account' : 'Using demo sandbox'}</span>
           </div>
+          ${
+            intg.provider !== 'calendar'
+              ? `<details style="margin-top:4px">
+                  <summary class="hint" style="cursor:pointer">Advanced: Manual API Key / App Password</summary>
+                  <div class="stack-sm" style="margin-top:8px">
+                    <select class="approval-edit-input" id="int-mode-${intg.id}">
+                      <option value="sandbox" ${!isLive ? 'selected' : ''}>Sandbox</option>
+                      <option value="live" ${isLive ? 'selected' : ''}>Live API</option>
+                    </select>
+                    ${advancedFields}
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="saveAndTestIntegration(${intg.id}, '${esc(intg.provider)}')">Save &amp; Test Manual Config</button>
+                  </div>
+                </details>`
+              : ''
+          }
         </div>`;
     })
     .join('');

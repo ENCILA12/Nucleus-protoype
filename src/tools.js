@@ -461,9 +461,66 @@ async function verifyContactExistsLive(businessId, email) {
   };
 }
 
+async function getGoogleAccessToken(businessId, config) {
+  if (config.oauthRefreshToken && process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+    try {
+      const res = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: process.env.GOOGLE_CLIENT_ID,
+          client_secret: process.env.GOOGLE_CLIENT_SECRET,
+          refresh_token: config.oauthRefreshToken,
+          grant_type: 'refresh_token'
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.access_token) return data.access_token;
+      }
+    } catch {}
+  }
+  return config.oauthAccessToken;
+}
+
 async function emailReadLatestLive(businessId) {
   const intg = getIntegration(businessId, 'email');
-  if (intg.mode !== 'live' || !intg.config.address || !intg.config.appPassword) {
+  if (intg.mode !== 'live') {
+    return emailReadLatest(businessId);
+  }
+
+  // Path A: 1-Click Google OAuth2 (Gmail REST API)
+  if (intg.config.authType === 'oauth2' && (intg.config.oauthAccessToken || intg.config.oauthRefreshToken)) {
+    const token = await getGoogleAccessToken(businessId, intg.config);
+    const listRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1&q=in:inbox', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const listData = await listRes.json();
+    const msgId = listData?.messages?.[0]?.id;
+    if (!msgId) throw new Error('Live Gmail inbox is empty.');
+
+    const msgRes = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${msgId}?format=full`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const msgData = await msgRes.json();
+    const headers = msgData?.payload?.headers || [];
+    const getH = (n) => (headers.find((h) => h.name.toLowerCase() === n.toLowerCase()) || {}).value || '';
+    const fromRaw = getH('From');
+    const matchFrom = fromRaw.match(/^(?:"?([^"]*)"?\s)?<?([^\s<>]+@[^\s<>]+)>?$/);
+    const fromName = (matchFrom && matchFrom[1] ? matchFrom[1] : fromRaw).trim();
+    const fromEmail = (matchFrom && matchFrom[2] ? matchFrom[2] : fromRaw).trim();
+    const subject = getH('Subject') || '(No Subject)';
+    const body = msgData.snippet || subject;
+
+    const info = db
+      .prepare('INSERT INTO emails (business_id, folder, from_name, from_email, to_email, subject, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(businessId, 'inbox', fromName, fromEmail, intg.config.address || 'me@gmail.com', subject, body, nowIso());
+    logAudit(businessId, 'operations', 'gmail_oauth_read', 'success', `Read live Gmail from ${fromEmail}`);
+    return db.prepare('SELECT * FROM emails WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  // Path B: IMAP App Password fallback
+  if (!intg.config.address || !intg.config.appPassword) {
     return emailReadLatest(businessId);
   }
   const client = new ImapFlow({
@@ -506,7 +563,27 @@ async function emailSendApprovedLive(businessId, draftId) {
     .get(draftId, businessId);
   if (!draft) throw new Error(`Draft #${draftId} not found or already sent.`);
 
-  if (intg.mode === 'live' && intg.config.address && intg.config.appPassword) {
+  if (intg.mode === 'live' && intg.config.authType === 'oauth2' && (intg.config.oauthAccessToken || intg.config.oauthRefreshToken)) {
+    const token = await getGoogleAccessToken(businessId, intg.config);
+    const rawEmail = [
+      `To: ${draft.to_email}`,
+      `Subject: ${draft.subject}`,
+      'Content-Type: text/plain; charset="UTF-8"',
+      '',
+      draft.body
+    ].join('\r\n');
+    const encoded = Buffer.from(rawEmail).toString('base64url');
+    const sendRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw: encoded })
+    });
+    if (!sendRes.ok) {
+      const errData = await sendRes.json().catch(() => ({}));
+      throw new Error(errData?.error?.message || `Gmail send failed (${sendRes.status})`);
+    }
+    logAudit(businessId, 'operations', 'gmail_oauth_send', 'success', `Sent live Gmail to ${draft.to_email}`);
+  } else if (intg.mode === 'live' && intg.config.address && intg.config.appPassword) {
     const transporter = nodemailer.createTransport({
       host: 'smtp.gmail.com',
       port: 465,
@@ -537,7 +614,16 @@ async function testIntegrationConnection(businessId, intId) {
     return { ok: true, message: `Connected to live GHL! Found ${(data.pipelines || []).length} pipeline(s).` };
   }
   if (row.provider === 'email') {
-    if (!config.address || !config.appPassword) throw new Error('Gmail address and 16-character App Password are required.');
+    if (config.authType === 'oauth2' && (config.oauthAccessToken || config.oauthRefreshToken)) {
+      const token = await getGoogleAccessToken(businessId, config);
+      const uRes = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/profile', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!uRes.ok) throw new Error('Google OAuth token expired. Please click Connect with Google again.');
+      const profile = await uRes.json();
+      return { ok: true, message: `Connected to live Gmail (${profile.emailAddress}) via OAuth!` };
+    }
+    if (!config.address || !config.appPassword) throw new Error('Click "Connect with Google" or enter Gmail + App Password.');
     const transporter = nodemailer.createTransport({
       host: 'smtp.gmail.com',
       port: 465,
