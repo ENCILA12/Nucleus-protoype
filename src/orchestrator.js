@@ -745,24 +745,37 @@ async function submitRequest({ businessId, source, text, details = '' }) {
       addChat(business.id, 'chief_of_staff', q);
       return { ok: true, taskId: t.id, status: 'needs_details', message: q };
     }
-    const res = await tools.ghlCreateContactLive(business.id, {
-      name: cName,
-      email: cEmail,
-      stage: parsed.stage || 'New Lead',
-      source: 'Owner Request'
-    });
-    const check = await tools.verifyContactExistsLive(business.id, res.contact.email, res.liveId || null);
-    const t = createTask({
-      businessId: business.id,
-      source,
-      title: `Save contact ${res.contact.name}`,
-      assignedAgent: 'sales',
-      status: check.verified ? 'verified' : 'failed',
-      resultSummary: check.message || check.reason,
-      proof: check.verified ? check.proof : null
-    });
-    addChat(business.id, 'sales', check.message || check.reason);
-    return { ok: check.verified, taskId: t.id, message: check.message || check.reason };
+    try {
+      const res = await tools.ghlCreateContactLive(business.id, {
+        name: cName,
+        email: cEmail,
+        stage: parsed.stage || 'New Lead',
+        source: 'Owner Request'
+      });
+      const check = await tools.verifyContactExistsLive(business.id, res.contact.email, res.liveId || null);
+      const t = createTask({
+        businessId: business.id,
+        source,
+        title: `Save contact ${res.contact.name}`,
+        assignedAgent: 'sales',
+        status: check.verified ? 'verified' : 'failed',
+        resultSummary: check.message || check.reason,
+        proof: check.verified ? check.proof : null
+      });
+      addChat(business.id, 'sales', check.message || check.reason);
+      return { ok: check.verified, taskId: t.id, message: check.message || check.reason };
+    } catch (err) {
+      const t = createTask({
+        businessId: business.id,
+        source,
+        title: `Save contact ${cName}`,
+        assignedAgent: 'sales',
+        status: 'failed',
+        resultSummary: err.message
+      });
+      addChat(business.id, 'sales', `Failed to save contact: ${err.message}`);
+      return { ok: false, taskId: t.id, status: 'failed', message: err.message };
+    }
   }
   if (parsed.intent === 'greeting_or_help') {
     const reply =

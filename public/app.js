@@ -531,37 +531,45 @@ async function runWithThinkingAnimation(apiPromise, userText) {
     document.querySelectorAll('.thinking-label').forEach((el) => (el.textContent = bubbleText));
   };
 
-  setTrace('Chief of Staff: Reading your message...', null, null, 'Chief of Staff is typing...');
-  const data = await apiPromise;
-  const res = data?.result || {};
+  try {
+    setTrace('Chief of Staff: Reading your message...', null, null, 'Chief of Staff is typing...');
+    const data = await apiPromise;
+    const res = data?.result || {};
 
-  if (res.conversational || res.outOfScope) {
-    // Simple greeting or out-of-scope reply: short natural typing pause, no fake GHL/Inbox steps
-    await sleep(1400);
-  } else {
-    // Real task: animate the actual agent & tool steps that ran
-    const lowerMsg = (userText || '').toLowerCase();
-    const isPipelineOrContact = lowerMsg.includes('pipeline') || lowerMsg.includes('contact') || lowerMsg.includes('save');
-    const isEmailOrMeeting = lowerMsg.includes('email') || lowerMsg.includes('schedule') || lowerMsg.includes('call') || lowerMsg.includes('meeting');
+    if (res.conversational || res.outOfScope || data?.error) {
+      await sleep(900);
+    } else {
+      const lowerMsg = (userText || '').toLowerCase();
+      const isPipelineOrContact = lowerMsg.includes('pipeline') || lowerMsg.includes('contact') || lowerMsg.includes('save');
+      const isEmailOrMeeting = lowerMsg.includes('email') || lowerMsg.includes('schedule') || lowerMsg.includes('call') || lowerMsg.includes('meeting');
 
-    const step2Label = isEmailOrMeeting
-      ? 'Operations Agent: Checking Inbox / Calendar...'
-      : isPipelineOrContact
-      ? 'Sales Agent: Updating GHL CRM...'
-      : 'Agent: Executing trained instructions...';
+      const step2Label = isEmailOrMeeting
+        ? 'Operations Agent: Checking Inbox / Calendar...'
+        : isPipelineOrContact
+        ? 'Sales Agent: Updating GHL CRM...'
+        : 'Agent: Executing trained instructions...';
 
-    setTrace('Nucleus: Routed request', step2Label, null, step2Label);
-    await sleep(2600);
-    setTrace('Nucleus: Routed request', 'Agent: Completed', 'Chief of Staff: Verifying proof...', 'Chief of Staff is verifying the result...');
-    await sleep(2200);
+      setTrace('Nucleus: Routed request', step2Label, null, step2Label);
+      await sleep(1800);
+      setTrace('Nucleus: Routed request', 'Agent: Completed', 'Chief of Staff: Verifying proof...', 'Chief of Staff is verifying the result...');
+      await sleep(1400);
+    }
+
+    if (data && data.state) {
+      currentState = data.state;
+      renderAll();
+    } else if (data && data.error) {
+      alert(`Error: ${data.error}`);
+      await fetchState();
+    }
+    return data;
+  } catch (err) {
+    alert(`Request failed: ${err.message}`);
+    await fetchState();
+    return null;
+  } finally {
+    isBusy = false;
   }
-
-  isBusy = false;
-  if (data && data.state) {
-    currentState = data.state;
-    renderAll();
-  }
-  return data;
 }
 
 async function sendChatMessage(message) {
