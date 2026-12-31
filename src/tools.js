@@ -462,18 +462,21 @@ async function verifyPipelineExistsLive(businessId, pipelineId, pipelineName) {
   if (intg.mode !== 'live' || !intg.config.apiKey || !intg.config.locationId) {
     return verifyPipelineExists(businessId, pipelineId);
   }
-  const livePipelines = await ghlGetPipelinesLive(businessId);
-  const found = livePipelines.find(
-    (p) => p.id === pipelineId || (pipelineName && p.name.toLowerCase() === pipelineName.toLowerCase())
-  );
-  if (!found) {
-    return { verified: false, reason: `Pipeline "${pipelineName}" does not exist in live GHL.` };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const livePipelines = await ghlGetPipelinesLive(businessId);
+    const found = livePipelines.find(
+      (p) => p.id === pipelineId || (pipelineName && p.name.toLowerCase() === pipelineName.toLowerCase())
+    );
+    if (found) {
+      return {
+        verified: true,
+        proof: { type: 'ghl_live_pipeline', id: found.id, name: found.name, stageCount: found.stages.length, stages: found.stages },
+        message: `Verified in live GHL. ${found.name} exists with ${found.stages.length} stages.`
+      };
+    }
+    if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
   }
-  return {
-    verified: true,
-    proof: { type: 'ghl_live_pipeline', id: found.id, name: found.name, stageCount: found.stages.length, stages: found.stages },
-    message: `Verified in live GHL. ${found.name} exists with ${found.stages.length} stages.`
-  };
+  return { verified: false, reason: `Pipeline "${pipelineName}" does not exist in live GHL.` };
 }
 
 async function ghlCreateContactLive(businessId, contactPayload) {
