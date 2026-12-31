@@ -137,7 +137,7 @@ const handleRequest = async (req, res) => {
       const businessId = reqUrl.searchParams.get('businessId') || 'company_a';
       const clientId = process.env.GOOGLE_CLIENT_ID;
       const proto = req.headers['x-forwarded-proto'] || 'http';
-      const host = req.headers.host || `localhost:${PORT}`;
+      const host = process.env.VERCEL_PROJECT_PRODUCTION_URL || req.headers.host || `localhost:${PORT}`;
       const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${proto}://${host}/api/oauth/google/callback`;
       if (!clientId) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -159,7 +159,7 @@ const handleRequest = async (req, res) => {
       const code = reqUrl.searchParams.get('code');
       const businessId = reqUrl.searchParams.get('state') || 'company_a';
       const proto = req.headers['x-forwarded-proto'] || 'http';
-      const host = req.headers.host || `localhost:${PORT}`;
+      const host = process.env.VERCEL_PROJECT_PRODUCTION_URL || req.headers.host || `localhost:${PORT}`;
       const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${proto}://${host}/api/oauth/google/callback`;
 
       const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
@@ -205,7 +205,7 @@ const handleRequest = async (req, res) => {
       const businessId = reqUrl.searchParams.get('businessId') || 'company_a';
       const clientId = process.env.GHL_CLIENT_ID;
       const proto = req.headers['x-forwarded-proto'] || 'http';
-      const host = req.headers.host || `localhost:${PORT}`;
+      const host = process.env.VERCEL_PROJECT_PRODUCTION_URL || req.headers.host || `localhost:${PORT}`;
       const redirectUri = process.env.GHL_REDIRECT_URI || `${proto}://${host}/api/oauth/crm/callback`;
       if (!clientId) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
