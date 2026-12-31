@@ -361,9 +361,14 @@ function renderAll() {
         )
         .join('');
 
-  // Emails & Calendar (hide fake sandbox controls when Live Gmail is connected)
+  // Emails & Calendar (hide fake sandbox controls when Live Gmail is connected; show connect prompt if not live)
   const emailInt = (s.integrations || []).find((i) => i.provider === 'email');
   const isLiveEmail = emailInt && emailInt.mode === 'live';
+  const emailNotice = document.getElementById('emailConnectNotice');
+  const inboxConnectLink = document.getElementById('inboxConnectGoogleLink');
+  if (emailNotice) emailNotice.style.display = isLiveEmail ? 'none' : 'block';
+  if (inboxConnectLink) inboxConnectLink.href = `/api/oauth/google/start?businessId=${encodeURIComponent(activeBusinessId)}`;
+
   const customEmailForm = document.getElementById('customEmailForm');
   const simLeadBtn = document.getElementById('simLeadEmailBtn');
   const simNewsBtn = document.getElementById('simNewsEmailBtn');
@@ -628,14 +633,12 @@ document.getElementById('voyageForm').onsubmit = async (e) => {
   e.preventDefault();
   if (isBusy) return;
   const task = document.getElementById('voyageTaskInput').value.trim();
-  const details = document.getElementById('voyageDetailsInput').value.trim();
   if (!task) return;
   document.getElementById('voyageTaskInput').value = '';
-  document.getElementById('voyageDetailsInput').value = '';
   const apiCall = fetch('/api/voyage', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ businessId: activeBusinessId, task, details })
+    body: JSON.stringify({ businessId: activeBusinessId, task, details: '' })
   }).then((r) => r.json());
   await runWithThinkingAnimation(apiCall, task);
 };
@@ -994,8 +997,7 @@ document.getElementById('addBusinessForm').onsubmit = async (e) => {
 
 // Demo Presets
 document.getElementById('demoFlow1').onclick = () => {
-  document.getElementById('voyageTaskInput').value = 'Set up a sales pipeline for the January campaign';
-  document.getElementById('voyageDetailsInput').value = 'Stages: New Lead, Contacted, Booked, Won, Lost';
+  document.getElementById('voyageTaskInput').value = 'Set up a sales pipeline for the January campaign (Stages: New Lead, Contacted, Booked, Won, Lost)';
   document.getElementById('voyageForm').dispatchEvent(new Event('submit'));
 };
 document.getElementById('demoFlow2').onclick = () => sendChatMessage('Schedule a kickoff call with Maria on Friday.');

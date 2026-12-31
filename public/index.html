@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nucleus — Command Center</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
+
 <body>
   <div class="app">
     <!-- Topbar -->
@@ -125,8 +127,8 @@
                 <span class="chip">Pretend</span>
               </div>
               <form id="voyageForm" class="form-stack">
-                <input type="text" id="voyageTaskInput" placeholder="e.g. Set up a sales pipeline for the January campaign" required />
-                <input type="text" id="voyageDetailsInput" placeholder="Stages: New Lead, Contacted, Booked, Won, Lost" />
+                <input type="text" id="voyageTaskInput"
+                  placeholder="e.g. Set up a sales pipeline for the January campaign (Stages: New Lead, Contacted, Booked, Won, Lost)" required />
                 <div class="form-foot">
                   <span class="hint">Priority 1 · Due Today</span>
                   <button type="submit" class="btn btn-primary">Submit Task</button>
@@ -215,7 +217,8 @@
           <div class="page-head row-between">
             <div>
               <h2>AI Workforce &amp; Agent Training</h2>
-              <p class="card-sub">Train agents or add new specialist roles for <span class="activeBizName">Company A</span></p>
+              <p class="card-sub">Train agents or add new specialist roles for <span class="activeBizName">Company
+                  A</span></p>
             </div>
           </div>
           <div class="grid-2 mt-16" id="workforceGrid"></div>
@@ -224,7 +227,8 @@
             <div class="card-head">
               <div>
                 <h3>+ Add &amp; Train New Agent</h3>
-                <p class="card-sub">Create a specialist agent for <span class="activeBizName">Company A</span> and teach it what to do</p>
+                <p class="card-sub">Create a specialist agent for <span class="activeBizName">Company A</span> and teach
+                  it what to do</p>
               </div>
             </div>
             <form id="addAgentForm" class="form-stack">
@@ -232,14 +236,21 @@
                 <input type="text" id="newAgentName" placeholder="Agent name (e.g. Marketing, Support)" required />
                 <input type="text" id="newAgentRole" placeholder="Role (e.g. Campaign & Content Specialist)" required />
               </div>
-              <textarea id="newAgentInstructions" class="approval-edit-textarea" rows="3" placeholder="Teach this agent its task & rules (e.g. Plan 3-post weekly campaigns for Company A offers...)" required></textarea>
+              <textarea id="newAgentInstructions" class="approval-edit-textarea" rows="3"
+                placeholder="Teach this agent its task & rules (e.g. Plan 3-post weekly campaigns for Company A offers...)"
+                required></textarea>
               <div class="row-gap" style="flex-wrap:wrap">
                 <span class="hint"><strong>Allowed tools:</strong></span>
-                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="ghl_pipeline" /> GHL Pipeline</label>
-                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="ghl_contact" /> GHL Contact</label>
-                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="email_read" /> Read Email</label>
-                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="email_draft" /> Draft Email</label>
-                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="calendar_meeting" /> Calendar</label>
+                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="ghl_pipeline" />
+                  GHL Pipeline</label>
+                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="ghl_contact" />
+                  GHL Contact</label>
+                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="email_read" />
+                  Read Email</label>
+                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool" value="email_draft" />
+                  Draft Email</label>
+                <label class="checkbox-row hint"><input type="checkbox" class="new-agent-tool"
+                    value="calendar_meeting" /> Calendar</label>
               </div>
               <div class="form-foot">
                 <span class="hint">Leave unchecked for advisory-only (text/planning)</span>
@@ -296,14 +307,24 @@
 
           <div class="grid-2 mt-16">
             <div class="card">
-              <div class="card-head"><h3>Emails (Inbox / Drafts / Sent)</h3></div>
-              <form id="customEmailForm" class="form-stack" style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--border-soft);">
+              <div class="card-head">
+                <h3>Emails (Inbox / Drafts / Sent)</h3>
+              </div>
+              <div id="emailConnectNotice" class="item-box" style="display:none; margin-bottom:12px; background:var(--warn-bg); border-color:#fde68a;">
+                <div class="row-between" style="flex-wrap:wrap; gap:8px">
+                  <span class="hint" style="color:var(--warn-text)"><strong>Gmail not connected</strong> for <span class="activeBizName">Company B</span>.</span>
+                  <a id="inboxConnectGoogleLink" href="/api/oauth/google/start" class="btn btn-primary btn-sm" style="text-decoration:none">1-Click Connect with Google</a>
+                </div>
+              </div>
+              <form id="customEmailForm" class="form-stack"
+                style="margin-bottom:14px; padding-bottom:14px; border-bottom:1px solid var(--border-soft);">
                 <div class="grid-2">
                   <input type="text" id="custEmailName" placeholder="From Name (e.g. Alex Cruz)" required />
                   <input type="text" id="custEmailAddr" placeholder="From Email (e.g. alex@test.com)" required />
                 </div>
                 <input type="text" id="custEmailSubj" placeholder="Subject (e.g. Coaching Rates Inquiry)" required />
-                <textarea id="custEmailBody" class="approval-edit-textarea" rows="2" placeholder="Email body..." required></textarea>
+                <textarea id="custEmailBody" class="approval-edit-textarea" rows="2" placeholder="Email body..."
+                  required></textarea>
                 <div class="form-foot">
                   <span class="hint">Injects into <span class="activeBizName">Company A</span> inbox</span>
                   <button type="submit" class="btn btn-primary btn-sm">+ Send to Inbox</button>
@@ -312,7 +333,9 @@
               <div id="emailsList" class="stack-sm"></div>
             </div>
             <div class="card">
-              <div class="card-head"><h3>Calendar Meetings</h3></div>
+              <div class="card-head">
+                <h3>Calendar Meetings</h3>
+              </div>
               <div id="meetingsList" class="stack-sm"></div>
             </div>
           </div>
@@ -324,7 +347,8 @@
             <div class="card-head">
               <div>
                 <h3>Audit trail</h3>
-                <p class="card-sub">Every action, verification, and approval for <span class="activeBizName">Company A</span></p>
+                <p class="card-sub">Every action, verification, and approval for <span class="activeBizName">Company
+                    A</span></p>
               </div>
               <input type="text" id="auditSearch" class="search-input" placeholder="Search logs..." />
             </div>
@@ -353,11 +377,15 @@
           </div>
           <div class="grid-2 mt-16">
             <div class="card">
-              <div class="card-head"><h3>App Connectors</h3></div>
+              <div class="card-head">
+                <h3>App Connectors</h3>
+              </div>
               <div id="integrationsList" class="stack-sm"></div>
             </div>
             <div class="card">
-              <div class="card-head"><h3>Workspace Rules</h3></div>
+              <div class="card-head">
+                <h3>Workspace Rules</h3>
+              </div>
               <div id="businessSettingsInfo" class="stack-sm"></div>
             </div>
           </div>
@@ -396,4 +424,5 @@
 
   <script src="/app.js"></script>
 </body>
+
 </html>

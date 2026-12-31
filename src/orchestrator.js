@@ -392,6 +392,11 @@ async function handleCreatePipeline(business, source, title, details, parsed) {
 
   try {
     assertAgentToolAllowed(business.id, 'sales', 'ghl_pipeline');
+    const anyLiveGhl = db.prepare("SELECT COUNT(*) as c FROM integrations WHERE provider = 'ghl' AND mode = 'live'").get().c > 0;
+    const thisGhlInt = tools.getIntegration(business.id, 'ghl');
+    if (anyLiveGhl && thisGhlInt.mode !== 'live') {
+      throw new Error(`${business.name}'s GoHighLevel is not connected yet. Please go to Connected apps and click "1-Click Connect GoHighLevel" first.`);
+    }
     const pipelineName = parsed.pipelineName || 'January campaign pipeline';
     const stages = Array.isArray(parsed.stages) && parsed.stages.length > 0
       ? parsed.stages
@@ -508,7 +513,23 @@ async function handleScheduleMeeting(business, source, title, parsed) {
 async function handleProcessLatestEmail(business, source, title) {
   logAudit(business.id, 'nucleus', 'split_task', 'success', 'Split request into Operations (read) -> Sales (qualify & CRM) -> Operations (draft) -> Chief of Staff (verify)');
 
-  // Step 1: Operations reads latest email (Live Gmail if configured, else Sandbox)
+  // Step 1: Operations reads latest email (Live Gmail if configured; if another workspace is live but this one isn't, ask owner to connect)
+  const anyLiveEmail = db.prepare("SELECT COUNT(*) as c FROM integrations WHERE provider = 'email' AND mode = 'live'").get().c > 0;
+  const thisEmailInt = tools.getIntegration(business.id, 'email');
+  if (anyLiveEmail && thisEmailInt.mode !== 'live') {
+    const msg = `${business.name}'s Gmail is not connected yet. Please go to Connected apps and click "1-Click Connect with Google" first.`;
+    const blocked = createTask({
+      businessId: business.id,
+      source,
+      title: 'Read latest email',
+      assignedAgent: 'operations',
+      status: 'blocked',
+      resultSummary: msg
+    });
+    addChat(business.id, 'operations', msg);
+    return { ok: false, taskId: blocked.id, status: 'blocked', message: msg };
+  }
+
   let email;
   try {
     assertAgentToolAllowed(business.id, 'operations', 'email_read');
