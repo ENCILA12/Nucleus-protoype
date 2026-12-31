@@ -64,7 +64,7 @@ function readBody(req) {
   });
 }
 
-function getScopedState(businessId) {
+async function getScopedState(businessId) {
   const business = tools.assertBusiness(businessId);
   const businesses = db.prepare('SELECT id, name, industry FROM businesses ORDER BY id ASC').all();
   const tasks = db.prepare('SELECT * FROM tasks WHERE business_id = ? ORDER BY id DESC').all(businessId);
@@ -73,7 +73,10 @@ function getScopedState(businessId) {
     .all(businessId);
   const chat = db.prepare('SELECT * FROM chat_messages WHERE business_id = ? ORDER BY id ASC').all(businessId);
   const auditLogs = db.prepare('SELECT * FROM audit_logs WHERE business_id = ? ORDER BY id DESC LIMIT 50').all(businessId);
-  const pipelines = tools.ghlGetPipelines(businessId);
+  let pipelines = tools.ghlGetPipelines(businessId);
+  try {
+    pipelines = await tools.ghlGetPipelinesLive(businessId);
+  } catch {}
   const contacts = tools.ghlGetContacts(businessId);
   const emails = db.prepare('SELECT * FROM emails WHERE business_id = ? ORDER BY id DESC').all(businessId);
   const meetings = db.prepare('SELECT * FROM meetings WHERE business_id = ? ORDER BY id DESC').all(businessId);
@@ -253,7 +256,7 @@ const handleRequest = async (req, res) => {
     // ---------- API ROUTES ----------
     if (req.method === 'GET' && pathname === '/api/state') {
       const businessId = reqUrl.searchParams.get('businessId') || 'company_a';
-      return sendJson(res, 200, getScopedState(businessId));
+      return sendJson(res, 200, await getScopedState(businessId));
     }
 
     if (req.method === 'POST' && pathname === '/api/voyage') {
@@ -265,7 +268,7 @@ const handleRequest = async (req, res) => {
         text: body.task || '',
         details: body.details || ''
       });
-      return sendJson(res, 200, { result, state: getScopedState(businessId) });
+      return sendJson(res, 200, { result, state: await getScopedState(businessId) });
     }
 
     if (req.method === 'POST' && pathname === '/api/chat') {
@@ -276,7 +279,7 @@ const handleRequest = async (req, res) => {
         source: 'owner',
         text: body.message || ''
       });
-      return sendJson(res, 200, { result, state: getScopedState(businessId) });
+      return sendJson(res, 200, { result, state: await getScopedState(businessId) });
     }
 
     const approveMatch = pathname.match(/^\/api\/approvals\/(\d+)\/decide$/);
@@ -285,7 +288,7 @@ const handleRequest = async (req, res) => {
       const body = await readBody(req);
       const businessId = body.businessId || 'company_a';
       const result = await orchestrator.decideApproval(businessId, approvalId, body.decision, body.edits || null);
-      return sendJson(res, 200, { result, state: getScopedState(businessId) });
+      return sendJson(res, 200, { result, state: await getScopedState(businessId) });
     }
 
     if (req.method === 'POST' && pathname === '/api/demo/simulate-email') {
@@ -343,28 +346,28 @@ const handleRequest = async (req, res) => {
           nowIso()
         );
       logAudit(businessId, 'demo', 'simulate_email', 'success', `Injected ${type} email #${info.lastInsertRowid}`);
-      return sendJson(res, 200, { ok: true, state: getScopedState(businessId) });
+      return sendJson(res, 200, { ok: true, state: await getScopedState(businessId) });
     }
 
     if (req.method === 'POST' && pathname === '/api/demo/reset') {
       const body = await readBody(req);
       const businessId = body.businessId || 'company_a';
       resetDemoData();
-      return sendJson(res, 200, { ok: true, state: getScopedState(businessId) });
+      return sendJson(res, 200, { ok: true, state: await getScopedState(businessId) });
     }
 
     if (req.method === 'POST' && pathname === '/api/chief-of-staff/start-of-day') {
       const body = await readBody(req);
       const businessId = body.businessId || 'company_a';
       const result = orchestrator.runStartOfDay(businessId);
-      return sendJson(res, 200, { result, state: getScopedState(businessId) });
+      return sendJson(res, 200, { result, state: await getScopedState(businessId) });
     }
 
     if (req.method === 'POST' && pathname === '/api/chief-of-staff/eod-report') {
       const body = await readBody(req);
       const businessId = body.businessId || 'company_a';
       const result = orchestrator.generateEodReport(businessId);
-      return sendJson(res, 200, { result, state: getScopedState(businessId) });
+      return sendJson(res, 200, { result, state: await getScopedState(businessId) });
     }
 
     if (req.method === 'POST' && pathname === '/api/businesses') {
@@ -388,7 +391,7 @@ const handleRequest = async (req, res) => {
       insertInt.run(id, 'calendar', 'Calendar & Invites', 'sandbox', 'connected', JSON.stringify({ timezone: 'Asia/Manila' }), now);
       seedDefaultAgentsForBusiness(id);
       orchestrator.addChat(id, 'chief_of_staff', `Chief of Staff ready for ${name}. What would you like to work on today?`);
-      return sendJson(res, 200, { ok: true, businessId: id, state: getScopedState(id) });
+      return sendJson(res, 200, { ok: true, businessId: id, state: await getScopedState(id) });
     }
 
     if (req.method === 'POST' && pathname === '/api/agents') {
@@ -407,7 +410,7 @@ const handleRequest = async (req, res) => {
         'INSERT INTO agents (business_id, slug, name, role, instructions, allowed_tools, is_core, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)'
       ).run(businessId, slug, name, role, instructions, allowedTools, 'online', nowIso());
       logAudit(businessId, 'owner', 'create_agent', 'success', `Added custom agent "${name}" (${role})`);
-      return sendJson(res, 200, { ok: true, state: getScopedState(businessId) });
+      return sendJson(res, 200, { ok: true, state: await getScopedState(businessId) });
     }
 
     const agentMatch = pathname.match(/^\/api\/agents\/(\d+)$/);
@@ -429,7 +432,7 @@ const handleRequest = async (req, res) => {
         businessId
       );
       logAudit(businessId, 'owner', 'edit_agent', 'success', `Updated agent "${newName}"`);
-      return sendJson(res, 200, { ok: true, state: getScopedState(businessId) });
+      return sendJson(res, 200, { ok: true, state: await getScopedState(businessId) });
     }
 
     const agentDeleteMatch = pathname.match(/^\/api\/agents\/(\d+)\/delete$/);
@@ -443,7 +446,7 @@ const handleRequest = async (req, res) => {
       if (existing.is_core === 1) throw new Error('Core Sales and Operations agents cannot be deleted (you can pause or edit them).');
       db.prepare('DELETE FROM agents WHERE id = ? AND business_id = ?').run(agentId, businessId);
       logAudit(businessId, 'owner', 'delete_agent', 'success', `Deleted custom agent "${existing.name}"`);
-      return sendJson(res, 200, { ok: true, state: getScopedState(businessId) });
+      return sendJson(res, 200, { ok: true, state: await getScopedState(businessId) });
     }
 
     const intTestMatch = pathname.match(/^\/api\/integrations\/(\d+)\/test$/);
@@ -468,7 +471,7 @@ const handleRequest = async (req, res) => {
         businessId
       );
       logAudit(businessId, 'owner', 'update_integration', 'success', `Updated integration #${intId} (${body.mode || 'sandbox'})`);
-      return sendJson(res, 200, { ok: true, state: getScopedState(businessId) });
+      return sendJson(res, 200, { ok: true, state: await getScopedState(businessId) });
     }
 
     // ---------- TOOL ENDPOINTS FOR LOCAL n8n WORKFLOWS ----------
@@ -478,7 +481,7 @@ const handleRequest = async (req, res) => {
       const body = await readBody(req);
       const businessId = body.businessId || 'company_a';
       const moved = tools.ghlMoveContactStage(businessId, { contactId, stage: body.stage });
-      return sendJson(res, 200, { ...moved, state: getScopedState(businessId) });
+      return sendJson(res, 200, { ...moved, state: await getScopedState(businessId) });
     }
 
     const ghlPipelineStagesMatch = pathname.match(/^\/api\/tools\/ghl\/pipeline\/(\d+)\/stages$/);
@@ -487,7 +490,7 @@ const handleRequest = async (req, res) => {
       const body = await readBody(req);
       const businessId = body.businessId || 'company_a';
       const updated = tools.ghlUpdatePipelineStages(businessId, pipelineId, body.stages, body.renameMap || {});
-      return sendJson(res, 200, { ...updated, state: getScopedState(businessId) });
+      return sendJson(res, 200, { ...updated, state: await getScopedState(businessId) });
     }
 
     if (req.method === 'POST' && pathname === '/api/tools/ghl/pipeline') {

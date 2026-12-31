@@ -397,8 +397,8 @@ async function handleCreatePipeline(business, source, title, details, parsed) {
       ? parsed.stages
       : ['New Lead', 'Contacted', 'Booked', 'Won', 'Lost'];
 
-    const res = tools.ghlCreatePipeline(business.id, pipelineName, stages);
-    const check = tools.verifyPipelineExists(business.id, res.pipeline.id);
+    const res = await tools.ghlCreatePipelineLive(business.id, pipelineName, stages);
+    const check = await tools.verifyPipelineExistsLive(business.id, res.pipeline.id, pipelineName);
 
     if (!check.verified) {
       updateTask(task.id, business.id, {
@@ -419,7 +419,7 @@ async function handleCreatePipeline(business, source, title, details, parsed) {
     addChat(business.id, 'chief_of_staff', check.message);
     return { ok: true, taskId: task.id, message: check.message, proof: check.proof };
   } catch (err) {
-    const isPerm = err.message.includes('permission') || err.message.includes('paused');
+    const isPerm = err.message.includes('permission') || err.message.includes('paused') || err.message.includes('does not support');
     updateTask(task.id, business.id, {
       status: isPerm ? 'blocked' : 'failed',
       result_summary: err.message

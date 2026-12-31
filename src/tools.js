@@ -418,6 +418,44 @@ async function ghlGetPipelinesLive(businessId) {
   }));
 }
 
+async function ghlCreatePipelineLive(businessId, name, stages) {
+  const intg = getIntegration(businessId, 'ghl');
+  if (intg.mode !== 'live' || !intg.config.apiKey || !intg.config.locationId) {
+    return ghlCreatePipeline(businessId, name, stages);
+  }
+  // In Live GHL mode, check if the pipeline already exists in real GHL
+  const existingLive = await ghlGetPipelinesLive(businessId);
+  const match = existingLive.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (match) {
+    return { created: false, alreadyExisted: true, live: true, pipeline: match };
+  }
+  // GHL API v2 does not support creating pipelines via OAuth/PIT; never fake success in Live mode!
+  throw new Error(
+    `GoHighLevel API does not support creating new pipelines remotely (existing live pipelines: ${
+      existingLive.map((p) => p.name).join(', ') || 'none'
+    }). Please create "${name}" directly in GHL → Opportunities → Pipelines.`
+  );
+}
+
+async function verifyPipelineExistsLive(businessId, pipelineId, pipelineName) {
+  const intg = getIntegration(businessId, 'ghl');
+  if (intg.mode !== 'live' || !intg.config.apiKey || !intg.config.locationId) {
+    return verifyPipelineExists(businessId, pipelineId);
+  }
+  const livePipelines = await ghlGetPipelinesLive(businessId);
+  const found = livePipelines.find(
+    (p) => p.id === pipelineId || (pipelineName && p.name.toLowerCase() === pipelineName.toLowerCase())
+  );
+  if (!found) {
+    return { verified: false, reason: `Pipeline "${pipelineName}" does not exist in live GHL.` };
+  }
+  return {
+    verified: true,
+    proof: { type: 'ghl_live_pipeline', id: found.id, name: found.name, stageCount: found.stages.length, stages: found.stages },
+    message: `Verified in live GHL. ${found.name} exists with ${found.stages.length} stages.`
+  };
+}
+
 async function ghlCreateContactLive(businessId, contactPayload) {
   const intg = getIntegration(businessId, 'ghl');
   if (intg.mode !== 'live' || !intg.config.apiKey || !intg.config.locationId) {
@@ -668,6 +706,8 @@ module.exports = {
   verifyMeetingExists,
   liveWebSearch,
   getIntegration,
+  ghlCreatePipelineLive,
+  verifyPipelineExistsLive,
   ghlCreateContactLive,
   verifyContactExistsLive,
   ghlGetPipelinesLive,
